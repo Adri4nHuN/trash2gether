@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.34
+// @version      1.35
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.34';
+  const SCRIPT_VERSION = '1.35';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -88,7 +88,7 @@
     let count = (text.match(TOKEN) || []).length;
     return text.split(/(\s+)/).map(tok => {
       if (!tok || /^\s+$/.test(tok) || count >= 30) return tok;
-      const fm = /^((?:\[f:[0-7]\])*)([\s\S]*?)((?:\[f:[0-7]\])*)$/.exec(tok);
+      const fm = /^((?:\[f:(?:[0-9]|1[0-5])\])*)([\s\S]*?)((?:\[f:(?:[0-9]|1[0-5])\])*)$/.exec(tok);
       const sym = SYMBOL_MAP.get(fm[2]);
       if (sym) { count++; return fm[1] + '[s:' + sym + ']' + fm[3]; }
       const mm = /^(:[^\s.,!?[\]]+)([.,!?]*)$/.exec(fm[2]);
@@ -120,7 +120,7 @@
       if (i % 2) {
         const m = /^\[(s|f):(.+)\]$/.exec(p);
         if (m[1] === 's' && SMILEY_SET.has(m[2])) { if (sm < o.smMax) { sm++; out.push({ s: m[2] }); } return; }
-        if (m[1] === 'f' && /^[0-7]$/.test(m[2]) && !o.noFmt) { f = +m[2]; return; }
+        if (m[1] === 'f' && /^(?:[0-9]|1[0-5])$/.test(m[2]) && !o.noFmt) { f = +m[2]; return; }
         if (!o.keepBad) return;
       }
       for (const ch of p.replace(/ /g, ' ')) push(ch, f);
@@ -141,6 +141,7 @@
     return out;
   }
   const cleanNote = raw => noteString(noteUnits(raw));
+  const fmtUpTo = (units, mask) => noteString(units.map(u => (u.s ? u : { c: u.c, f: u.f & mask })));
 
   const mk = get => ({
     get: k => { try { return get().getItem(k); } catch (e) { return null; } },
@@ -1023,7 +1024,7 @@
     const lp = location.pathname.replace(/\/+$/, '');
     const u = lp === '/user' ? (acct ? safePath('/user/' + encodeURIComponent(acct.name)) : null) : safePath(location.pathname + location.search);
     const known = SITE_PAGES.some(x => x[0].test(lp)) || /^\/user(\/|$)/.test(lp);
-    return { c: cid, n: shown(), a: acct ? 1 : 0, hc: hostRec ? hostRec.c : undefined, br: client ? client.mask : undefined, v: VPATH, ui: myUi, t: u || known ? pageLabel() : 'Böngészik', u, j: myJoin(), tb: tabId, mv: mv || undefined, ld: ownLead() || isHost ? 1 : undefined, sv: SCRIPT_VERSION, no: myNote ? noteString(noteUnits(myNote), true) : undefined, nf: myNote || undefined, ic: VPATH ? undefined : pageIcon() || undefined, at: Date.now() };
+    return { c: cid, n: shown(), a: acct ? 1 : 0, hc: hostRec ? hostRec.c : undefined, br: client ? client.mask : undefined, v: VPATH, ui: myUi, t: u || known ? pageLabel() : 'Böngészik', u, j: myJoin(), tb: tabId, mv: mv || undefined, ld: ownLead() || isHost ? 1 : undefined, sv: SCRIPT_VERSION, no: myNote ? noteString(noteUnits(myNote), true) : undefined, nf: myNote ? fmtUpTo(noteUnits(myNote), 7) : undefined, nf2: myNote || undefined, ic: VPATH ? undefined : pageIcon() || undefined, at: Date.now() };
   };
   function announce(mv) {
     lastAnnounce = Date.now();
@@ -1414,7 +1415,7 @@
     const was = deviceOnline(c);
     if (m) {
       const mvMs = typeof m.mv === 'number' && isFinite(m.mv) ? Math.min(Math.max(m.mv, 0), 60000) : 0;
-      members.set(psid, { ic: typeof m.ic === 'string' && PAGE_ICONS.has(m.ic) ? m.ic : '', no: cleanNote(typeof m.nf === 'string' ? m.nf : m.no), c: c.slice(0, 20), n: cleanName(m.n), hc: typeof m.hc === 'string' ? m.hc.slice(0, 20) : null, v: videoPath(m.v), ui: validUi(m.ui), t: clean(m.t || '', TITLE_MAX), u: safePath(m.u), j: +m.j || 0, a: !!m.a, tb: typeof m.tb === 'string' ? m.tb.slice(0, 20) : null, mv: mvMs ? Date.now() + mvMs : 0, ld: !!m.ld, at: m.at, rx: Date.now(), sv: typeof m.sv === 'string' ? m.sv.slice(0, 20) : '', br: Number.isInteger(m.br) ? m.br & ((1 << BROKERS.length) - 1) : 0 });
+      members.set(psid, { ic: typeof m.ic === 'string' && PAGE_ICONS.has(m.ic) ? m.ic : '', no: cleanNote(typeof m.nf2 === 'string' ? m.nf2 : typeof m.nf === 'string' ? m.nf : m.no), c: c.slice(0, 20), n: cleanName(m.n), hc: typeof m.hc === 'string' ? m.hc.slice(0, 20) : null, v: videoPath(m.v), ui: validUi(m.ui), t: clean(m.t || '', TITLE_MAX), u: safePath(m.u), j: +m.j || 0, a: !!m.a, tb: typeof m.tb === 'string' ? m.tb.slice(0, 20) : null, mv: mvMs ? Date.now() + mvMs : 0, ld: !!m.ld, at: m.at, rx: Date.now(), sv: typeof m.sv === 'string' ? m.sv.slice(0, 20) : '', br: Number.isInteger(m.br) ? m.br & ((1 << BROKERS.length) - 1) : 0 });
       dropGhost(c);
       peerVersion(m.sv);
     } else {
@@ -2441,12 +2442,12 @@ a.qb{text-decoration:none}
 .minfo{flex:1;min-width:0}
 .mname{font:600 14.5px/1.3 var(--body);color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mnote{font:400 12.5px/1.35 var(--body);color:var(--sub);margin-top:1px}
-.f1{font-weight:700}.f2{font-style:italic}.f4{text-decoration:underline;text-underline-offset:2px}
+.f1{font-weight:700}.f2{font-style:italic}.f4{text-decoration-line:underline;text-underline-offset:2px}.f8{text-decoration-line:line-through}.f4.f8{text-decoration-line:underline line-through}
 .ntools{display:flex;gap:4px;margin-top:-2px}
 .nfmt{width:30px;height:28px;padding:0;border:1px solid var(--bd);border-radius:4px;background:var(--s1);color:var(--sub);cursor:pointer;font:400 14px/1 var(--body)}
 .nfmt:hover{background:var(--s2);color:var(--tx)}
 .nfmt[aria-pressed=true]{background:var(--nav);border-color:var(--nav);color:#fff}
-.nfmt.b{font-weight:800}.nfmt.i{font-style:italic;font-family:Georgia,serif}.nfmt.u{text-decoration:underline;text-underline-offset:2px}
+.nfmt.b{font-weight:800}.nfmt.i{font-style:italic;font-family:Georgia,serif}.nfmt.u{text-decoration:underline;text-underline-offset:2px}.nfmt.s{text-decoration:line-through}
 .ctools{display:flex;padding:6px 8px 0;background:var(--s1);border-top:1px solid var(--bd)}
 .ctools .ntools{margin:0}
 .ctools .nfmt{width:28px;height:24px;font-size:13px}
@@ -3125,7 +3126,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   let myNote = cleanNote(store.get('tcwt_note') || '');
   function getSel() { return shadow.getSelection ? shadow.getSelection() : document.getSelection(); }
-  function fmtClass(f) { return [1, 2, 4].filter(b => f & b).map(b => 'f' + b).join(' '); }
+  function fmtClass(f) { return [1, 2, 4, 8].filter(b => f & b).map(b => 'f' + b).join(' '); }
   function noteRuns(units, edit) {
     const out = [];
     let run = null;
@@ -3164,7 +3165,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const undo = [], redo = [];
     const snap = () => { undo.push({ u: units.map(x => ({ ...x })), s: sel.slice() }); if (undo.length > 60) undo.shift(); redo.length = 0; };
     const textCount = us => us.filter(u => !u.s).length, smCount = us => us.filter(u => u.s).length;
-    const TAGF = { B: 1, STRONG: 1, I: 2, EM: 2, U: 4 };
+    const TAGF = { B: 1, STRONG: 1, I: 2, EM: 2, U: 4, S: 8, STRIKE: 8, DEL: 8 };
     function readDom() {
       const out = [];
       let bad = false;
@@ -3173,7 +3174,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (n.nodeType !== 1) return;
         if (n.nodeName === 'IMG') { if (SMILEY_SET.has(n.dataset.s)) out.push({ s: n.dataset.s }); else bad = true; return; }
         if (n.nodeName === 'BR') return;
-        walk(n, f | (/^[0-7]$/.test(n.dataset.f || '') ? +n.dataset.f : 0) | (TAGF[n.nodeName] || 0));
+        walk(n, f | (/^(?:[0-9]|1[0-5])$/.test(n.dataset.f || '') ? +n.dataset.f : 0) | (TAGF[n.nodeName] || 0));
       });
       walk(field, 0);
       return { out, bad };
@@ -3245,9 +3246,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const [a, b] = sel;
       if (a === b) return pend && pend.at === a ? pend.f : caretFmt(a);
       const t = units.slice(a, b).filter(u => !u.s);
-      return t.length ? t.reduce((m, u) => m & u.f, 7) : caretFmt(a);
+      return t.length ? t.reduce((m, u) => m & u.f, 15) : caretFmt(a);
     }
-    const fmtBtns = [[1, 'b', 'F', 'Félkövér (Ctrl+B)'], [2, 'i', 'D', 'Dőlt (Ctrl+I)'], [4, 'u', 'A', 'Aláhúzott (Ctrl+U)']].map(([bit, cls, txt, title]) => {
+    const fmtBtns = [[1, 'b', 'F', 'Félkövér (Ctrl+B)'], [2, 'i', 'D', 'Dőlt (Ctrl+I)'], [4, 'u', 'A', 'Aláhúzott (Ctrl+U)'], [8, 's', 'ab', 'Áthúzott (Ctrl+Shift+X)']].map(([bit, cls, txt, title]) => {
       const b = h('button', { type: 'button', class: 'nfmt ' + cls, text: txt, title, 'aria-label': title, 'aria-pressed': 'false' });
       b.addEventListener('mousedown', e => e.preventDefault());
       b.addEventListener('click', () => toggle(bit));
@@ -3333,7 +3334,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     field.addEventListener('beforeinput', e => {
       const t = e.inputType || '';
       if (e.isComposing || t === 'insertCompositionText') return;
-      if (/^format(Bold|Italic|Underline)$/.test(t)) { e.preventDefault(); toggle({ formatBold: 1, formatItalic: 2, formatUnderline: 4 }[t]); return; }
+      if (/^format(Bold|Italic|Underline|StrikeThrough)$/.test(t)) { e.preventDefault(); toggle({ formatBold: 1, formatItalic: 2, formatUnderline: 4, formatStrikeThrough: 8 }[t]); return; }
       if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); history(t === 'historyUndo'); return; }
       if (t === 'insertParagraph' || t === 'insertLineBreak') { e.preventDefault(); if (o.onEnter) o.onEnter(); return; }
       if (/^format/.test(t) || t === 'insertFromDrop' || t === 'deleteByDrag') { e.preventDefault(); return; }
@@ -3359,7 +3360,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const k = (e.key || '').toLowerCase(), mod = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (o.onEnter) o.onEnter(); }
       else if (e.key === 'Escape' && o.onEscape) { e.preventDefault(); o.onEscape(); }
-      else if (mod && (k === 'b' || k === 'i' || k === 'u')) { e.preventDefault(); toggle({ b: 1, i: 2, u: 4 }[k]); }
+      else if (mod && e.shiftKey && k === 'x') { e.preventDefault(); toggle(8); }
+      else if (mod && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) { e.preventDefault(); toggle({ b: 1, i: 2, u: 4 }[k]); }
       else if (mod && (k === 'z' || k === 'y')) { e.preventDefault(); history(k === 'z' && !e.shiftKey); }
       if (o.stopKeys) e.stopPropagation();
     });
@@ -4241,7 +4243,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       id: typeof msg.mid === 'string' ? msg.mid.slice(0, 40) : 'x' + rand(12),
       ts: typeof msg.ts === 'number' && isFinite(msg.ts) && msg.ts > 0 ? Math.min(msg.ts, Date.now()) : Date.now(),
       c: typeof msg.c === 'string' ? msg.c.slice(0, 20) : null,
-      n: cleanName(msg.n), m, ui: validUi(msg.ui), mf: chatFmt(msg.mf),
+      n: cleanName(msg.n), m, ui: validUi(msg.ui), mf: chatFmt(typeof msg.mf2 === 'string' ? msg.mf2 : msg.mf),
       v: typeof msg.v === 'string' && /^\d{1,10}$/.test(msg.v) ? msg.v : undefined
     };
   }
@@ -4406,13 +4408,13 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   function sendChat() {
     const us = richUnits(codesToSmileys(chatEd.value()), CHAT_OPT);
-    const text = noteString(us, true).slice(0, MSG_MAX), fmt = us.some(u => u.f) ? noteString(us) : undefined;
+    const text = noteString(us, true).slice(0, MSG_MAX), fmt = us.some(u => u.f & 7) ? fmtUpTo(us, 7) : undefined, fmt2 = us.some(u => u.f & 8) ? noteString(us) : undefined;
     if (!text || !room) return;
     const now = Date.now();
     sendTimes = sendTimes.filter(t => now - t < 4000);
     if (sendTimes.length >= 5) { shake(); return; }
     sendTimes.push(now);
-    const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi, m: text, mf: fmt, v: vidId(roomV) || undefined };
+    const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi, m: text, mf: fmt, mf2: fmt2, v: vidId(roomV) || undefined };
     const rec = addChat(msg, true);
     publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
     clearTimeout(histPubTimer);
