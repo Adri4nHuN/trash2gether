@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.33
+// @version      1.34
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.33';
+  const SCRIPT_VERSION = '1.34';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -99,7 +99,7 @@
   }
   const smileyUrl = f => SMILEY_BASE + f;
   const NOTE_TEXT_MAX = 80, NOTE_SMILEY_MAX = 6;
-  const NOTE_CHAR = /[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F .,!?:;()'"%+\/&#-]/;
+  const NOTE_CHAR = /[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F .,!?:;()'"%+/&#-]/;
   const NOTE_PART = /(\[(?:s|f):[^\]\s]{1,80}\])/;
   const TEXT_MAX = 300, SMILEY_MAX = 30, MSG_MAX = 1500;
   const CHAT_CTRL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
@@ -1848,21 +1848,22 @@
       if (Math.abs(t - v.currentTime) > 0.05) seekTo(v, t);
     } else {
       const drift = t - v.currentTime;
-      if (!v.paused && !v.seeking && v.readyState < 3) { }
-      else if (v.seeking && !(seekT0 && performance.now() - seekT0 > 20000)) { }
-      else if (Math.abs(drift) > (precise ? PRECISE_DRIFT : HARD_DRIFT)) {
-        const dur = v.duration ? Math.max(0, v.duration - 0.25) : Infinity;
-        const target = Math.min(t + (seekLat || 0.3) * rate, dur);
-        if (blindT0 && v.seeking) bufLat = Math.max(bufLat, (performance.now() - blindT0) / 1000);
-        if (buffered(v, target, 1.5)) { resetRate(); seekTo(v, target); }
-        else if (Math.abs(drift) <= CATCHUP_MAX && !precise) nudge(v, drift, drift < 0 || aheadOf(v) >= 4);
-        else {
-          resetRate(); blindT0 = performance.now();
-          seekTo(v, Math.min(t + ((seekLat || 0.3) + Math.min(Math.max(bufLat, 1), 10)) * rate, dur));
+      const waiting = (!v.paused && !v.seeking && v.readyState < 3) || (v.seeking && !(seekT0 && performance.now() - seekT0 > 20000));
+      if (!waiting) {
+        if (Math.abs(drift) > (precise ? PRECISE_DRIFT : HARD_DRIFT)) {
+          const dur = v.duration ? Math.max(0, v.duration - 0.25) : Infinity;
+          const target = Math.min(t + (seekLat || 0.3) * rate, dur);
+          if (blindT0 && v.seeking) bufLat = Math.max(bufLat, (performance.now() - blindT0) / 1000);
+          if (buffered(v, target, 1.5)) { resetRate(); seekTo(v, target); }
+          else if (Math.abs(drift) <= CATCHUP_MAX && !precise) nudge(v, drift, drift < 0 || aheadOf(v) >= 4);
+          else {
+            resetRate(); blindT0 = performance.now();
+            seekTo(v, Math.min(t + ((seekLat || 0.3) + Math.min(Math.max(bufLat, 1), 10)) * rate, dur));
+          }
         }
+        else if (precise && !retained && !m.local) precise = false;
+        else if (!v.paused && Math.abs(drift) > SOFT_DRIFT) { if (isHost) { if (!m.b && Math.abs(drift) > 0.3) seekTo(v, t); } else nudge(v, drift); }
       }
-      else if (precise && !retained && !m.local) precise = false;
-      else if (!v.paused && Math.abs(drift) > SOFT_DRIFT) { if (isHost) { if (!m.b && Math.abs(drift) > 0.3) seekTo(v, t); } else nudge(v, drift); }
       if (v.paused) playSafe(v);
     }
     if (!retained && !m.b && typeof m.a === 'string') showAction(m);
@@ -3218,7 +3219,12 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     function getIdx() {
       const s2 = getSel();
       if (!s2 || !s2.rangeCount) return null;
-      const r = s2.getRangeAt(0);
+      let r = s2.getRangeAt(0);
+      if (!field.contains(r.startContainer) && typeof s2.getComposedRanges === 'function') {
+        let cr = null;
+        try { cr = s2.getComposedRanges({ shadowRoots: [shadow] })[0]; } catch (e) { try { cr = s2.getComposedRanges(shadow)[0]; } catch (e2) {} }
+        if (cr && field.contains(cr.startContainer)) { r = document.createRange(); r.setStart(cr.startContainer, cr.startOffset); r.setEnd(cr.endContainer, cr.endOffset); }
+      }
       if (!field.contains(r.startContainer)) return null;
       return rangeIdx(r);
     }
