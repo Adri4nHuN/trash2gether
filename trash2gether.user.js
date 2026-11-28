@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.29
+// @version      1.30
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -23,7 +23,7 @@
   window.__trash2gether = true;
   de.setAttribute('data-trash2gether', '');
 
-  const SCRIPT_VERSION = '1.29';
+  const SCRIPT_VERSION = '1.30';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const updLink = v => UPDATE_URL + (/raw\.githubusercontent\.com/.test(UPDATE_URL) && v ? '?v=' + encodeURIComponent(v) : '');
   const META_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.meta.js';
@@ -170,7 +170,8 @@
     [/^\/upload\/photo$/, 'Kép feltöltés', 'pg-camera'], [/^\/upload\/video$/, 'Videó feltöltés', 'pg-upload'], [/^\/upload$/, 'Feltöltés', 'pg-upload'],
     [/^\/static\/terms$/, 'Felhasználási feltételek', 'pg-file'], [/^\/static\/support$/, 'Támogatás', 'pg-heart'], [/^\/static\/awards$/, 'Díjak', 'pg-trophy'],
     [/^\/feedback$/, 'Kapcsolat', 'pg-envelope'], [/^\/notices$/, 'Közlemény', 'pg-info'], [/^\/users$/, 'Közösség', 'pg-user'],
-    [/^\/community$/, 'Közösség', 'pg-user'], [/^\/shorts$/, 'Shorts', 'pg-film'],
+    [/^\/community$/, 'Közösség', 'pg-user'], [/^\/feeds$/, 'Feliratkozások videói', 'pg-film'], [/^\/notifications$/, 'Értesítések', 'pg-info'],
+    [/^\/messages(\/|$)/, 'Üzenetek', 'pg-envelope'], [/^\/user\/edit$/, 'Beállítások', 'pg-user'], [/^\/user\/avatar$/, 'Profilkép', 'pg-user'], [/^\/shorts$/, 'Shorts', 'pg-film'],
     [/^\/search\/videos(\/|$)/, 'Keresés - Videók', 'pg-film'], [/^\/search\/(albums|photos)(\/|$)/, 'Keresés - Képek', 'pg-picture'], [/^\/search\/users(\/|$)/, 'Keresés - Felhasználók', 'pg-user'],
     [/^\/forum\/20(\/|$)/, null, 'pg-forum20'], [/^\/forum\/19(\/|$)/, null, 'pg-forum19'], [/^\/forum\/6(\/|$)/, null, 'pg-forum6'],
     [/^\/forums?(\/|$)/, null, 'pg-forum'], [/^\/categories$/, 'Kategóriák', 'pg-list'], [/^\/albums(\/|$)/, null, 'pg-picture'], [/^\/videos(\/|$)/, null, 'pg-film'], [/^$/, null, 'pg-home']
@@ -187,7 +188,9 @@
       if (!u[1]) n = (acct && acct.name) || ((/^(.+?) profilja\b/.exec(document.title) || [])[1] || '').trim();
       const sub = u[1] ? (u[2] || '') : '';
       const tab = !sub ? ' profilja' : /^\/videos(\/|$)/.test(sub) ? ' - Videók' : /^\/albums(\/|$)/.test(sub) ? ' - Képek'
-        : /^\/favorite\/videos(\/|$)/.test(sub) ? ' - Kedvenc videók' : /^\/favorite\/photos(\/|$)/.test(sub) ? ' - Kedvenc képek' : '';
+        : /^\/favorite\/videos(\/|$)/.test(sub) ? ' - Kedvenc videók' : /^\/favorite\/photos(\/|$)/.test(sub) ? ' - Kedvenc képek'
+        : /^\/wall(\/|$)/.test(sub) ? ' - Üzenőfal' : /^\/subscribers(\/|$)/.test(sub) ? ' - Feliratkozók' : /^\/subscriptions(\/|$)/.test(sub) ? ' - Feliratkozások'
+        : /^\/friends(\/|$)/.test(sub) ? ' - Barátok' : '';
       if (n && tab && !RESERVED.test(n)) return cut(n.trim(), 60) + tab;
     }
     const c = p.match(/^\/(videos|albums)\/([^/]+)/);
@@ -971,8 +974,8 @@
   let lastAnnounce = 0;
   const PRESENCE_TTL = 30 * 60000;
   const presenceOf = mv => {
-    const u = safePath(location.pathname + location.search);
     const lp = location.pathname.replace(/\/+$/, '');
+    const u = lp === '/user' ? (acct ? safePath('/user/' + encodeURIComponent(acct.name)) : null) : safePath(location.pathname + location.search);
     const known = SITE_PAGES.some(x => x[0].test(lp)) || /^\/user(\/|$)/.test(lp);
     return { c: cid, n: shown(), a: acct ? 1 : 0, hc: hostRec ? hostRec.c : undefined, br: client ? client.mask : undefined, v: VPATH, ui: myUi, t: u || known ? pageLabel() : 'Böngészik', u, j: myJoin(), tb: tabId, mv: mv || undefined, ld: ownLead() || isHost ? 1 : undefined, sv: SCRIPT_VERSION, no: myNote ? noteString(noteUnits(myNote), true) : undefined, nf: myNote || undefined, ic: VPATH ? undefined : pageIcon() || undefined, at: Date.now() };
   };
@@ -1236,7 +1239,8 @@
 
   const BROWSE = /^\/(?:$|(?:videos?|search|user|users|forums?|albums?|photos?|categories|channels?|playlists?|static|notices)(?:[/?]|$))/i;
   const ACTIONS = /logout|kilep|delete|torol|remove|edit|settings|password|email|avatar|messages?|upload|subscribe|follow|favou?rite|like|vote|rate|report|block|ajax|api|admin|confirm|token|action=/i;
-  const slugless = u => u.replace(/^(\/(?:video|album|photo)\/\d+)\/[^/?]*/i, '$1').replace(/^(\/search\/[a-z]+)\/[^/?]*/i, '$1').replace(/^\/user\/[^/?]+/i, '/user/x');
+  const slugless = u => u.replace(/^(\/(?:video|album|photo)\/\d+)\/[^/?]*/i, '$1').replace(/^(\/search\/[a-z]+)\/[^/?]*/i, '$1')
+    .replace(/^\/user\/([^/?]+)(\/(?:subscribers|subscriptions|friends|wall|favorite\/(?:videos|photos)|videos|albums)\/?)?(?=[?]|$)/i, (all, n) => { let d = n; try { d = decodeURIComponent(n); } catch (e) {} return RESERVED.test(d) ? all : '/user/x'; });
   const safePath = u => typeof u === 'string' && u.length <= 300 && /^\/[^\s\\#]*$/.test(u) && !u.startsWith('//') && BROWSE.test(u) && !ACTIONS.test(slugless(u)) && noDots(u) ? u : null;
 
   function followMember(m) {
