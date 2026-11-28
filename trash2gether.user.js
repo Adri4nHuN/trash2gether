@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.31
+// @version      1.32
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -23,10 +23,16 @@
   window.__trash2gether = true;
   de.setAttribute('data-trash2gether', '');
 
-  const SCRIPT_VERSION = '1.31';
+  const SCRIPT_VERSION = '1.32';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
-  const updLink = v => UPDATE_URL + (/raw\.githubusercontent\.com/.test(UPDATE_URL) && v ? '?v=' + encodeURIComponent(v) : '');
-  const META_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.meta.js';
+  const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
+  const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
+  const META_URL = RAW_BASE + 'main/trash2gether.meta.js';
+  const updLink = v => {
+    let p = null;
+    try { p = JSON.parse(store.get('tcwt_updpin') || 'null'); } catch (e) {}
+    return p && p.v === v && /^[0-9a-f]{40}$/.test(p.sha) ? RAW_BASE + p.sha + '/trash2gether.user.js' : UPDATE_URL;
+  };
   const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
   const PREFIX = 'tcwt10/', OLD_PREFIX = 'tcwt9/';
   const KDF_SALT = 'trash2gether-room-v9';
@@ -1312,11 +1318,21 @@
     const last = +store.get('tcwt_updchk') || 0;
     if (!force && Math.abs(Date.now() - last) < 30 * 60000) return;
     store.set('tcwt_updchk', String(Date.now()));
-    fetch(META_URL + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
-      .then(r => (r.ok ? r.text() : ''))
-      .then(t => {
-        const v = (/^\/\/\s*@version\s+(\S+)/m.exec(t.slice(0, 4000)) || [])[1];
+    const opt = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
+    const verOf = t => (/^\/\/\s*@version\s+(\S+)/m.exec(String(t).slice(0, 4000)) || [])[1];
+    const pinned = () => fetch(HEAD_API, { ...opt, headers: { Accept: 'application/vnd.github.sha' } })
+      .then(r => (r.ok ? r.text() : Promise.reject(new Error('api'))))
+      .then(sha => {
+        sha = sha.trim();
+        if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('sha');
+        return fetch(RAW_BASE + sha + '/trash2gether.meta.js', opt).then(r => (r.ok ? r.text() : Promise.reject(new Error('meta'))))
+          .then(t => ({ v: verOf(t), sha }));
+      });
+    const plain = () => fetch(META_URL + '?t=' + Math.floor(Date.now() / 60000), opt).then(r => (r.ok ? r.text() : '')).then(t => ({ v: verOf(t) }));
+    pinned().catch(plain)
+      .then(({ v, sha }) => {
         if (!verParts(v)) { if (done) done(null); return; }
+        if (sha) store.set('tcwt_updpin', JSON.stringify({ v, sha }));
         if (newerVer(v, SCRIPT_VERSION)) { store.set('tcwt_updnew', v); noteVersion(v); } else store.del('tcwt_updnew');
         if (done) done(v);
       })
