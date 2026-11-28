@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.35
+// @version      1.36
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.35';
+  const SCRIPT_VERSION = '1.36';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -99,7 +99,7 @@
   }
   const smileyUrl = f => SMILEY_BASE + f;
   const NOTE_TEXT_MAX = 80, NOTE_SMILEY_MAX = 6;
-  const NOTE_CHAR = /[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F .,!?:;()'"%+/&#-]/;
+  const NOTE_CHAR = /[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F .,!?:;()'"%+/&#=_~@-]/;
   const NOTE_PART = /(\[(?:s|f):[^\]\s]{1,80}\])/;
   const TEXT_MAX = 300, SMILEY_MAX = 30, MSG_MAX = 1500;
   const CHAT_CTRL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
@@ -2442,6 +2442,9 @@ a.qb{text-decoration:none}
 .minfo{flex:1;min-width:0}
 .mname{font:600 14.5px/1.3 var(--body);color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mnote{font:400 12.5px/1.35 var(--body);color:var(--sub);margin-top:1px}
+.lnk{color:var(--btn);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}
+.lnk:hover{color:var(--hi)}
+.me .lnk{color:#cfe6ff}
 .f1{font-weight:700}.f2{font-style:italic}.f4{text-decoration-line:underline;text-underline-offset:2px}.f8{text-decoration-line:line-through}.f4.f8{text-decoration-line:underline line-through}
 .ntools{display:flex;gap:4px;margin-top:-2px}
 .nfmt{width:30px;height:28px;padding:0;border:1px solid var(--bd);border-radius:4px;background:var(--s1);color:var(--sub);cursor:pointer;font:400 14px/1 var(--body)}
@@ -3127,7 +3130,50 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   let myNote = cleanNote(store.get('tcwt_note') || '');
   function getSel() { return shadow.getSelection ? shadow.getSelection() : document.getSelection(); }
   function fmtClass(f) { return [1, 2, 4, 8].filter(b => f & b).map(b => 'f' + b).join(' '); }
+  const URL_RE = /(?:https?:\/\/|www\.)[^\s<>"'`]{2,400}/gi;
+  function safeLink(raw) {
+    let t = raw.replace(/[.,!?:;'"]+$/, '');
+    while (t.endsWith(')') && (t.match(/\(/g) || []).length < (t.match(/\)/g) || []).length) t = t.slice(0, -1).replace(/[.,!?:;'"]+$/, '');
+    if (t.length > 300) return null;
+    let u = null;
+    try { u = new URL(/^www\./i.test(t) ? 'https://' + t : t); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !/^[a-z0-9.-]+$/i.test(u.hostname) || !/[a-z0-9-]\.[a-z]{2,}$/i.test(u.hostname)) return null;
+    return { len: t.length, href: u.href };
+  }
+  function findLinks(units) {
+    let str = '';
+    const at = [];
+    units.forEach((u, i) => { at.push(str.length); str += u.s ? ' ' : u.c; });
+    at.push(str.length);
+    const idx = new Map(at.map((p, i) => [p, i]));
+    const out = [];
+    for (const m of str.matchAll(URL_RE)) {
+      if (m.index > 0 && /[\w@/.-]/.test(str[m.index - 1])) continue;
+      const l = safeLink(m[0]);
+      if (!l) continue;
+      const a = idx.get(m.index), b = idx.get(m.index + l.len);
+      if (a != null && b != null && b > a) out.push({ a, b, href: l.href });
+    }
+    return out;
+  }
   function noteRuns(units, edit) {
+    if (!edit) {
+      const links = findLinks(units);
+      if (links.length) {
+        const out = [];
+        let i = 0;
+        for (const l of links) {
+          if (l.a > i) out.push(...plainRuns(units.slice(i, l.a)));
+          out.push(h('a', { class: 'lnk', href: l.href, target: '_blank', rel: 'noopener noreferrer nofollow', referrerpolicy: 'no-referrer', title: l.href }, ...plainRuns(units.slice(l.a, l.b))));
+          i = l.b;
+        }
+        if (i < units.length) out.push(...plainRuns(units.slice(i)));
+        return out;
+      }
+    }
+    return plainRuns(units, edit);
+  }
+  function plainRuns(units, edit) {
     const out = [];
     let run = null;
     for (const u of units) {
@@ -3975,7 +4021,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function richParts(text, vid, plain) {
     return noteRuns(richUnits(String(text || ''), plain ? SHOW_PLAIN : SHOW_OPT)).map(n => {
-      if (n.nodeName === 'IMG') return n;
+      if (n.nodeName === 'IMG' || n.nodeName === 'A') return n;
       const parts = stampParts(n.textContent, vid);
       if (n.nodeType === 3) return parts;
       n.replaceChildren(...parts);
