@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.28
+// @version      1.29
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -23,7 +23,7 @@
   window.__trash2gether = true;
   de.setAttribute('data-trash2gether', '');
 
-  const SCRIPT_VERSION = '1.28';
+  const SCRIPT_VERSION = '1.29';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const updLink = v => UPDATE_URL + (/raw\.githubusercontent\.com/.test(UPDATE_URL) && v ? '?v=' + encodeURIComponent(v) : '');
   const META_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.meta.js';
@@ -93,7 +93,8 @@
   const NOTE_CHAR = /[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F .,!?:;()'"%+\/&#-]/;
   const NOTE_PART = /(\[(?:s|f):[^\]\s]{1,80}\])/;
   const TEXT_MAX = 300, SMILEY_MAX = 30, MSG_MAX = 1500;
-  const CHAT_CTRL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
+  const CHAT_CTRL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
+  const chatClean = (s, n) => Array.from(String(s ?? '').slice(0, n * 2)).filter(ch => !CHAT_CTRL.test(ch)).slice(0, n).join('');
   const CHAT_OPT = { allow: ch => !CHAT_CTRL.test(ch), textMax: TEXT_MAX, smMax: SMILEY_MAX, keepBad: true };
   const SHOW_OPT = { ...CHAT_OPT, textMax: MSG_MAX, smMax: 60 }, SHOW_PLAIN = { ...SHOW_OPT, noFmt: true };
   const NOTE_OPT = { allow: ch => NOTE_CHAR.test(ch), textMax: NOTE_TEXT_MAX, smMax: NOTE_SMILEY_MAX, collapse: true };
@@ -165,11 +166,12 @@
   const TITLE_MAX = 150;
   const cut = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
   const pageTitle = () => cut(document.title.replace(/\s*-\s*Trash City\s*$/i, '').trim(), TITLE_MAX);
-  // Az oldal menüpontjai: [útvonal, felirat, ikon] – a felirat a menü magyar neve, az ikon ugyanaz, mint a menüben.
   const SITE_PAGES = [
     [/^\/upload\/photo$/, 'Kép feltöltés', 'pg-camera'], [/^\/upload\/video$/, 'Videó feltöltés', 'pg-upload'], [/^\/upload$/, 'Feltöltés', 'pg-upload'],
     [/^\/static\/terms$/, 'Felhasználási feltételek', 'pg-file'], [/^\/static\/support$/, 'Támogatás', 'pg-heart'], [/^\/static\/awards$/, 'Díjak', 'pg-trophy'],
     [/^\/feedback$/, 'Kapcsolat', 'pg-envelope'], [/^\/notices$/, 'Közlemény', 'pg-info'], [/^\/users$/, 'Közösség', 'pg-user'],
+    [/^\/community$/, 'Közösség', 'pg-user'], [/^\/shorts$/, 'Shorts', 'pg-film'],
+    [/^\/search\/videos(\/|$)/, 'Keresés - Videók', 'pg-film'], [/^\/search\/(albums|photos)(\/|$)/, 'Keresés - Képek', 'pg-picture'], [/^\/search\/users(\/|$)/, 'Keresés - Felhasználók', 'pg-user'],
     [/^\/forum\/20(\/|$)/, null, 'pg-forum20'], [/^\/forum\/19(\/|$)/, null, 'pg-forum19'], [/^\/forum\/6(\/|$)/, null, 'pg-forum6'],
     [/^\/forums?(\/|$)/, null, 'pg-forum'], [/^\/categories$/, 'Kategóriák', 'pg-list'], [/^\/albums(\/|$)/, null, 'pg-picture'], [/^\/videos(\/|$)/, null, 'pg-film'], [/^$/, null, 'pg-home']
   ];
@@ -206,7 +208,6 @@
     }
     const sp = SITE_PAGES.find(x => x[0].test(p) && x[1]);
     if (sp) return sp[1];
-    // fórum: /forum/<szám>/... – az oldal első címsora a fórum neve
     if (/^\/forum\/\d+/.test(p)) {
       const fh = document.querySelector('.well-filters h2, .well-filters h1');
       const ft = fh && fh.textContent.replace(/\s+/g, ' ').trim();
@@ -1235,7 +1236,8 @@
 
   const BROWSE = /^\/(?:$|(?:videos?|search|user|users|forums?|albums?|photos?|categories|channels?|playlists?|static|notices)(?:[/?]|$))/i;
   const ACTIONS = /logout|kilep|delete|torol|remove|edit|settings|password|email|avatar|messages?|upload|subscribe|follow|favou?rite|like|vote|rate|report|block|ajax|api|admin|confirm|token|action=/i;
-  const safePath = u => typeof u === 'string' && u.length <= 300 && /^\/[^\s\\#]*$/.test(u) && !u.startsWith('//') && BROWSE.test(u) && !ACTIONS.test(u) && noDots(u) ? u : null;
+  const slugless = u => u.replace(/^(\/(?:video|album|photo)\/\d+)\/[^/?]*/i, '$1').replace(/^(\/search\/[a-z]+)\/[^/?]*/i, '$1').replace(/^\/user\/[^/?]+/i, '/user/x');
+  const safePath = u => typeof u === 'string' && u.length <= 300 && /^\/[^\s\\#]*$/.test(u) && !u.startsWith('//') && BROWSE.test(u) && !ACTIONS.test(slugless(u)) && noDots(u) ? u : null;
 
   function followMember(m) {
     const u = safePath(m.u);
@@ -4169,11 +4171,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   function chatFmt(raw) {
     if (typeof raw !== 'string') return undefined;
-    const us = richUnits(clean(raw, 6000), SHOW_OPT);
+    const us = richUnits(chatClean(raw, 6000), SHOW_OPT);
     return us.some(u => u.f) ? noteString(us) : undefined;
   }
   function chatRec(msg) {
-    const m = msg.e && SMILEY_SET.has(msg.e) ? '[s:' + msg.e + ']' : clean(msg.m, MSG_MAX);
+    const m = msg.e && SMILEY_SET.has(msg.e) ? '[s:' + msg.e + ']' : chatClean(msg.m, MSG_MAX);
     if (!m.trim()) return null;
     return {
       id: typeof msg.mid === 'string' ? msg.mid.slice(0, 40) : 'x' + rand(12),
