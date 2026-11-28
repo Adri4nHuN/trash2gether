@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.32
+// @version      1.33
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -19,11 +19,15 @@
 (function () {
   'use strict';
   const de = document.documentElement;
-  if (window.__trash2gether || de.hasAttribute('data-trash2gether')) return;
-  window.__trash2gether = true;
-  de.setAttribute('data-trash2gether', '');
+  if (de.hasAttribute('data-trash2gether')) return;
+  {
+    const probe = new Event('ui-probe-7f3', { cancelable: true });
+    document.dispatchEvent(probe);
+    if (probe.defaultPrevented) return;
+    document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
+  }
 
-  const SCRIPT_VERSION = '1.32';
+  const SCRIPT_VERSION = '1.33';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -43,7 +47,6 @@
   const PRECISE_DRIFT = 0.35;
   const NAME_SAFETY = 100;
   const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&display=swap';
-  const YT_FONT = 'https://fonts.cdnfonts.com/s/66594/YouTubeSans';
 
   const SMILEY_BASE = 'https://trashcity.net/smiley/';
   const SMILEYS = [
@@ -146,12 +149,30 @@
   });
   const store = mk(() => localStorage);
   const sess = mk(() => sessionStorage);
-  const VI_KEY = 'tcwt_vi3', VI_MAX = 40;
-  try { sessionStorage.removeItem('tcwt_vi'); sessionStorage.removeItem('tcwt_vi2'); } catch (e) {}
-  let vinfo = readSessJSON(VI_KEY);
+  const VI_KEY = 'tcwt_vi4', VI_MAX = 120, VI_TTL = 12 * 3600000;
+  try { ['tcwt_vi', 'tcwt_vi2', 'tcwt_vi3'].forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
+  let vinfo = null;
+  try { vinfo = JSON.parse(store.get(VI_KEY) || 'null'); } catch (e) {}
   if (!vinfo || typeof vinfo !== 'object' || Array.isArray(vinfo)) vinfo = {};
+  for (const k of Object.keys(vinfo)) if (!/^\d{1,10}$/.test(k) || !vinfo[k] || typeof vinfo[k] !== 'object' || !(Date.now() - (vinfo[k].at || 0) < VI_TTL)) delete vinfo[k];
   const viPending = new Set(), viWait = [], cardRec = new WeakMap();
-  let viLeft = 16, viActive = 0;
+  let viLeft = 12, viActive = 0;
+  const siteCred = () => (/(?:^|;\s*)p18=/.test(document.cookie) ? 'omit' : 'same-origin');
+  let siteLast = 0, siteChain = Promise.resolve();
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function siteFetch(url, cred, urgent) {
+    const go = () => { siteLast = Date.now(); return fetch(url, { credentials: cred || siteCred() }); };
+    if (urgent) return go();
+    const run = async () => {
+      while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+      const wait = siteLast + 1400 + Math.random() * 1800 - Date.now();
+      if (wait > 0) await sleep(wait);
+      return go();
+    };
+    const p = siteChain.then(run, run);
+    siteChain = p.catch(() => {});
+    return p;
+  }
 
   const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join('');
   const vidId = p => String(p || '').match(/^\/video\/(\d+)/)?.[1] || null;
@@ -427,14 +448,33 @@
   }
 
   async function fetchDoc(path) {
-    const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(6000) : undefined });
+    const r = await siteFetch(path, 'same-origin');
     return { url: r.url, doc: new DOMParser().parseFromString(await r.text(), 'text/html') };
+  }
+  function accountFromPage() {
+    const lo = document.querySelector('a[href="/logout"], a[href$="trashcity.net/logout"]');
+    if (!lo) return document.querySelector('form[action$="/login"] input[name="password"]') ? null : undefined;
+    const menu = lo.closest('.dropdown-menu') || lo.parentElement;
+    let n = null;
+    for (const a of menu.querySelectorAll('a[href]')) {
+      let p = '';
+      try { p = new URL(a.getAttribute('href'), location.origin).pathname; } catch (e) { continue; }
+      const m = p.match(/^\/user\/([^/]+)\/(?:videos|albums)\/?$/);
+      if (m) { try { n = decodeURIComponent(m[1]).trim(); } catch (e) {} if (n && !RESERVED.test(n)) break; n = null; }
+    }
+    if (!n) return undefined;
+    const grp = menu.closest('.btn-group') || menu.parentElement || menu;
+    const img = grp.querySelector('img[src*="/media/users/"]');
+    const um = img && /\/media\/users\/(\d+)\.jpe?g/i.exec(img.getAttribute('src') || '');
+    return { name: n, ui: validUi(um ? um[1] : null) };
   }
 
   async function getAccount() {
+    const fromPage = accountFromPage();
+    if (fromPage !== undefined) { store.set('tcwt_acct', JSON.stringify({ a: fromPage, ts: Date.now() })); return fromPage; }
     try {
       const c = JSON.parse(store.get('tcwt_acct') || 'null');
-      if (c && Date.now() - c.ts < 5 * 60 * 1000) return c.a;
+      if (c && Date.now() - c.ts < 30 * 60 * 1000) return c.a;
     } catch (e) {}
     let a = null;
     try {
@@ -2199,16 +2239,9 @@
     if (!isHost && isLead()) { precise = true; requestSync(); setTimeout(localSync, 400); }
   });
 
-  if (!document.getElementById('tcwt-fonts')) {
-    const st = document.createElement('style');
-    st.id = 'tcwt-fonts';
-    st.textContent = "@font-face{font-family:'tcwt-yt';font-weight:400;font-display:swap;src:url('" + YT_FONT + "Regular.woff') format('woff')}" +
-      "@font-face{font-family:'tcwt-yt';font-weight:700;font-display:swap;src:url('" + YT_FONT + "Bold.woff') format('woff')}";
-    document.head.appendChild(st);
-  }
-  if (!document.getElementById('tcwt-font-0') && !document.querySelector('link[href*="family=Noto+Sans"]')) {
+  if (!document.querySelector('link[href*="family=Noto+Sans"]')) {
     const l = document.createElement('link');
-    l.id = 'tcwt-font-0'; l.rel = 'stylesheet'; l.href = FONT_CSS;
+    l.rel = 'stylesheet'; l.href = FONT_CSS;
     document.head.appendChild(l);
   }
 
@@ -2709,7 +2742,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   const host = document.createElement('div');
   host.style.cssText = 'all:initial';
-  const shadow = host.attachShadow({ mode: 'open' });
+  const shadow = host.attachShadow({ mode: 'closed' });
 
   const greetText = h('div');
   let greetAv = avatarEl('?', null, 'lg');
@@ -2898,8 +2931,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   async function linkResult(l) {
     try {
       let d = null, t = '';
-      for (const cred of ['omit', 'same-origin']) {
-        const r = await fetch(location.origin + '/video/' + l.id, { credentials: cred });
+      const first = siteCred();
+      for (const cred of first === 'omit' ? ['omit', 'same-origin'] : ['same-origin']) {
+        const r = await siteFetch(location.origin + '/video/' + l.id, cred, true);
         if (!r.ok || /notfound|video_missing/i.test(r.url)) continue;
         d = new DOMParser().parseFromString(await r.text(), 'text/html');
         const og = d.querySelector('meta[property="og:title"]'), h1 = d.querySelector('h1');
@@ -2930,7 +2964,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return;
     }
     try {
-      const r = await fetch(location.origin + '/search/videos/' + encodeURIComponent(q), { credentials: 'same-origin' });
+      const r = await siteFetch(location.origin + '/search/videos/' + encodeURIComponent(q), 'same-origin', true);
       if (r.ok) items = parseSearch(await r.text());
     } catch (e) {}
     if (my !== searchSeq) return;
@@ -3549,9 +3583,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     }
   }, true);
   const pageStyle = document.createElement('style');
-  pageStyle.textContent = 'html.tcwt-lock .timeline-container,html.tcwt-lock .play-pause-btn,html.tcwt-lock .ytp-play-button,html.tcwt-lock .speed-btn{cursor:not-allowed!important;opacity:.4}';
+  pageStyle.textContent = 'html.vx-lock .timeline-container,html.vx-lock .play-pause-btn,html.vx-lock .ytp-play-button,html.vx-lock .speed-btn{cursor:not-allowed!important;opacity:.4}';
   document.head.appendChild(pageStyle);
-  function updateLockUi() { document.documentElement.classList.toggle('tcwt-lock', lockActive()); }
+  function updateLockUi() { document.documentElement.classList.toggle('vx-lock', lockActive()); }
   setInterval(updateLockUi, 2000);
 
   function applyTheme() { rootEl.classList.toggle('light', siteTheme() === 'light'); }
@@ -3684,11 +3718,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     size = null; store.del('tcwt_size');
     panel.style.removeProperty('--pw'); panel.style.removeProperty('--ph');
   }));
-  host.setAttribute('data-t2g', '1');
   document.body.appendChild(host);
   floatsOnTop();
   setTimeout(() => {
-    const other = [...document.querySelectorAll('body > div')].some(d => d !== host && !d.hasAttribute('data-t2g') && d.shadowRoot && d.shadowRoot.querySelector('.fab'));
+    const other = [...document.querySelectorAll('body > div')].some(d => d !== host && d.shadowRoot && d.shadowRoot.querySelector('.fab'));
     if (!other) return;
     const warn = document.createElement('div');
     warn.textContent = 'Trash2Gether: a régi „Trash City Watch Together” script is fut – kapcsold ki a Tampermonkey-ban! (kattints a bezáráshoz)';
@@ -4016,7 +4049,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     vinfo[id] = Object.assign({}, vinfo[id], patch, { at: Date.now() });
     const ids = Object.keys(vinfo);
     if (ids.length > VI_MAX) ids.sort((a, b) => (vinfo[a].at || 0) - (vinfo[b].at || 0)).slice(0, ids.length - VI_MAX).forEach(k => delete vinfo[k]);
-    sess.set(VI_KEY, JSON.stringify(vinfo));
+    store.set(VI_KEY, JSON.stringify(vinfo));
     refreshCards(id);
     if (inQueue(id)) renderQueue();
   }
@@ -4100,15 +4133,16 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     viPump();
   }
   function viPump() {
-    while (viActive < 2 && viWait.length && viLeft > 0) {
+    while (viActive < 1 && viWait.length && viLeft > 0) {
       const id = viWait.shift();
       viLeft--; viActive++;
-      const get = cred => fetch(location.origin + '/video/' + id, { credentials: cred }).then(r => (r.ok ? r.text() : null));
-      get('omit')
+      const cred = siteCred();
+      const get = c => siteFetch(location.origin + '/video/' + id, c).then(r => (r.ok ? r.text() : null));
+      get(cred)
         .then(async html => {
           if (!html) throw 0;
           let r = parseVideoPage(html);
-          if (!r.u && r.views == null && !r.cats.length) {
+          if (cred === 'omit' && !r.u && r.views == null && !r.cats.length) {
             const h2 = await get('same-origin').catch(() => null);
             if (h2) r = Object.assign(parseVideoPage(h2), { a18: r.a18 });
           }
@@ -4399,7 +4433,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function addMenuItem() {
     const ul = document.querySelector('.custom-menu ul');
-    if (!ul || ul.querySelector('.t2g-mi')) return;
+    if (!ul || ul.querySelector('.vx-mi')) return;
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('height', '24'); svg.setAttribute('width', '24'); svg.setAttribute('viewBox', '0 -960 960 960');
@@ -4409,7 +4443,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     path.setAttribute('fill', 'currentColor');
     svg.append(path);
     const li = document.createElement('li');
-    li.className = 't2g-mi';
+    li.className = 'vx-mi';
     li.append(svg, document.createTextNode(' Időpont a chatbe'));
     li.style.display = 'none';
     li.addEventListener('click', stampToChat);
@@ -4524,14 +4558,14 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const braked = fastHops() >= 3 && played < 2;
       const until = Date.now() + WAIT_S * 1000;
       const capBase = n.q ? 'Következő a listáról' : 'Következő videó';
-      const cap = h('div', { class: 't2g-ncap', text: braked ? capBase : capBase + ' ' + WAIT_S + ' mp múlva' });
-      const img = h('img', { class: 't2g-nimg', alt: '', style: n.a18 || (vinfo[n.id] && vinfo[n.id].a18) ? 'filter:blur(14px)' : '', src: location.origin + '/media/videos/tmb/' + n.id + '/default.jpg' });
+      const cap = h('div', { class: 'vx-ncap', text: braked ? capBase : capBase + ' ' + WAIT_S + ' mp múlva' });
+      const img = h('img', { class: 'vx-nimg', alt: '', style: n.a18 || (vinfo[n.id] && vinfo[n.id].a18) ? 'filter:blur(14px)' : '', src: location.origin + '/media/videos/tmb/' + n.id + '/default.jpg' });
       img.addEventListener('error', () => img.remove());
-      card = h('div', { class: 't2g-next' },
-        cap, img, h('div', { class: 't2g-ntitle', text: n.title }),
-        h('div', { class: 't2g-nrow' },
-          h('button', { type: 'button', class: 't2g-nbtn', text: 'Mégse', onclick: e => { e.stopPropagation(); stop(); } }),
-          h('button', { type: 'button', class: 't2g-nbtn t2g-ngo', text: 'Lejátszás most', onclick: e => { e.stopPropagation(); go(); } })));
+      card = h('div', { class: 'vx-next' },
+        cap, img, h('div', { class: 'vx-ntitle', text: n.title }),
+        h('div', { class: 'vx-nrow' },
+          h('button', { type: 'button', class: 'vx-nbtn', text: 'Mégse', onclick: e => { e.stopPropagation(); stop(); } }),
+          h('button', { type: 'button', class: 'vx-nbtn vx-ngo', text: 'Lejátszás most', onclick: e => { e.stopPropagation(); go(); } })));
       card.addEventListener('click', e => e.stopPropagation());
       vc.appendChild(card);
       if (braked) return;
@@ -4554,45 +4588,45 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     }
     function build() {
       const ctr = document.querySelector('.video-container .controls');
-      if (!ctr || ctr.querySelector('.t2g-ap')) return !!ctr;
-      if (!document.getElementById('t2g-ap-css')) {
+      if (!ctr || ctr.querySelector('.vx-ap')) return !!ctr;
+      if (!document.getElementById('vx-ap-css')) {
         const st = document.createElement('style');
-        st.id = 't2g-ap-css';
+        st.id = 'vx-ap-css';
         st.textContent = `
-.video-controls-container .controls button.t2g-ap{position:relative;width:40px;display:flex;align-items:center;justify-content:center;flex:none}
-.video-controls-container .controls button.t2g-nx{position:relative;flex:none}
-.t2g-nx svg{width:26px;height:26px;display:block;margin:auto}
-.t2g-track{position:relative;display:block;width:36px;height:14px;border-radius:7px;background:rgba(255,255,255,.3);transition:background-color .15s}
-.t2g-knob{position:absolute;top:-3px;left:0;width:20px;height:20px;border-radius:50%;background:#909090;color:#fff;display:flex;align-items:center;justify-content:center;transition:transform .15s,background-color .15s}
-.t2g-knob svg{width:14px;height:14px;display:block}
-.t2g-ap.on .t2g-knob{transform:translateX(16px);background:#fff;color:#111}
-.t2g-tip{position:absolute;bottom:calc(100% + 14px);left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:2px 7px;font:14px/1.4 sans-serif;border-radius:4px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s}
-.t2g-ap:hover .t2g-tip,.t2g-nx:hover .t2g-tip,.t2g-ap:focus-visible .t2g-tip{opacity:1}
-.t2g-next{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);z-index:5;width:min(300px,80%);padding:12px;border-radius:6px;background:rgba(15,15,15,.92);color:#fff;font:14px/1.35 "Noto Sans",system-ui,sans-serif;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.6);cursor:default}
-.t2g-ncap{color:#bbb;font-size:13px;margin-bottom:8px}
-.t2g-nimg{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:0;background:#222}
-.t2g-ntitle{font-weight:700;margin:8px 0 10px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
-.t2g-nrow{display:flex;gap:8px}
-.t2g-nbtn{flex:1;border:0;border-radius:4px;padding:8px 6px;font:700 13px/1.2 inherit;font-family:inherit;color:#fff;background:rgba(255,255,255,.16);cursor:pointer}
-.t2g-nbtn:hover{background:rgba(255,255,255,.26)}
-.t2g-ngo{background:#2c90ff}.t2g-ngo:hover{background:#4aa0ff}
-.video-container.t2g-narrow .t2g-nx{display:none!important}
-.video-container.t2g-narrow .video-controls-container .controls{gap:10px}
-.video-container.t2g-tiny .video-controls-container .controls{gap:5px}
-.video-container.t2g-narrow .video-controls-container .controls button.t2g-ap{width:30px}
-.video-container.t2g-narrow .t2g-track{width:28px}
-.video-container.t2g-narrow .t2g-knob{width:18px;height:18px;top:-2px}
-.video-container.t2g-narrow .t2g-ap.on .t2g-knob{transform:translateX(10px)}
-@media (max-height:420px){.t2g-nimg{display:none}}`;
+.video-controls-container .controls button.vx-ap{position:relative;width:40px;display:flex;align-items:center;justify-content:center;flex:none}
+.video-controls-container .controls button.vx-nx{position:relative;flex:none}
+.vx-nx svg{width:26px;height:26px;display:block;margin:auto}
+.vx-track{position:relative;display:block;width:36px;height:14px;border-radius:7px;background:rgba(255,255,255,.3);transition:background-color .15s}
+.vx-knob{position:absolute;top:-3px;left:0;width:20px;height:20px;border-radius:50%;background:#909090;color:#fff;display:flex;align-items:center;justify-content:center;transition:transform .15s,background-color .15s}
+.vx-knob svg{width:14px;height:14px;display:block}
+.vx-ap.on .vx-knob{transform:translateX(16px);background:#fff;color:#111}
+.vx-tip{position:absolute;bottom:calc(100% + 14px);left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:2px 7px;font:14px/1.4 sans-serif;border-radius:4px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s}
+.vx-ap:hover .vx-tip,.vx-nx:hover .vx-tip,.vx-ap:focus-visible .vx-tip{opacity:1}
+.vx-next{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);z-index:5;width:min(300px,80%);padding:12px;border-radius:6px;background:rgba(15,15,15,.92);color:#fff;font:14px/1.35 "Noto Sans",system-ui,sans-serif;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.6);cursor:default}
+.vx-ncap{color:#bbb;font-size:13px;margin-bottom:8px}
+.vx-nimg{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:0;background:#222}
+.vx-ntitle{font-weight:700;margin:8px 0 10px;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+.vx-nrow{display:flex;gap:8px}
+.vx-nbtn{flex:1;border:0;border-radius:4px;padding:8px 6px;font:700 13px/1.2 inherit;font-family:inherit;color:#fff;background:rgba(255,255,255,.16);cursor:pointer}
+.vx-nbtn:hover{background:rgba(255,255,255,.26)}
+.vx-ngo{background:#2c90ff}.vx-ngo:hover{background:#4aa0ff}
+.video-container.vx-narrow .vx-nx{display:none!important}
+.video-container.vx-narrow .video-controls-container .controls{gap:10px}
+.video-container.vx-tiny .video-controls-container .controls{gap:5px}
+.video-container.vx-narrow .video-controls-container .controls button.vx-ap{width:30px}
+.video-container.vx-narrow .vx-track{width:28px}
+.video-container.vx-narrow .vx-knob{width:18px;height:18px;top:-2px}
+.video-container.vx-narrow .vx-ap.on .vx-knob{transform:translateX(10px)}
+@media (max-height:420px){.vx-nimg{display:none}}`;
         document.head.appendChild(st);
       }
-      nextBtn = h('button', { type: 'button', class: 't2g-nx', 'aria-label': 'Következő videó', onclick: e => { e.stopPropagation(); refocus(); go(); } },
-        svg('0 0 24 24', 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z'), h('span', { class: 't2g-tip', text: 'Következő videó' }));
-      apKnob = h('span', { class: 't2g-knob' });
-      apTip = h('span', { class: 't2g-tip' });
-      apBtn = h('button', { type: 'button', class: 't2g-ap', role: 'switch', 'aria-label': 'Automatikus lejátszás',
+      nextBtn = h('button', { type: 'button', class: 'vx-nx', 'aria-label': 'Következő videó', onclick: e => { e.stopPropagation(); refocus(); go(); } },
+        svg('0 0 24 24', 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z'), h('span', { class: 'vx-tip', text: 'Következő videó' }));
+      apKnob = h('span', { class: 'vx-knob' });
+      apTip = h('span', { class: 'vx-tip' });
+      apBtn = h('button', { type: 'button', class: 'vx-ap', role: 'switch', 'aria-label': 'Automatikus lejátszás',
         onclick: e => { e.stopPropagation(); refocus(); store.set(AP_KEY, isOn() ? '0' : '1'); paint(); if (!isOn()) stop(); else { const v = getVideo(); if (v && v.ended) countdown(); } } },
-        h('span', { class: 't2g-track' }, apKnob), apTip);
+        h('span', { class: 'vx-track' }, apKnob), apTip);
       const play = ctr.querySelector('.play-pause-btn');
       if (play) play.after(nextBtn); else ctr.prepend(nextBtn);
       const right = ctr.querySelector('.captions-btn') || ctr.querySelector('.speed-btn') || ctr.querySelector('.full-screen-btn');
@@ -4600,7 +4634,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       nextBtn.style.display = nextVideo() ? '' : 'none';
       paint();
       const vc = ctr.closest('.video-container');
-      const fit = () => { const w = vc.getBoundingClientRect().width; vc.classList.toggle('t2g-narrow', w < 420); vc.classList.toggle('t2g-tiny', w < 330); };
+      const fit = () => { const w = vc.getBoundingClientRect().width; vc.classList.toggle('vx-narrow', w < 420); vc.classList.toggle('vx-tiny', w < 330); };
       fit();
       if (vc !== fitted) {
         fitted = vc;
