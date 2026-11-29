@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.36
+// @version      1.37
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.36';
+  const SCRIPT_VERSION = '1.37';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -535,7 +535,7 @@
         } else emit('extra', i);
       });
       c.on('message', (topic, buf, pkt) => {
-        const key = topic + '\n' + (buf ? buf.toString() : '');
+        const key = topic + '\n' + (buf ? (buf.length > 512 ? buf.length + ':' + buf.toString('latin1', 0, 160) + buf.toString('latin1', buf.length - 64) : buf.toString()) : '');
         const now = Date.now();
         if (seen.has(key) && now - seen.get(key) < 60000) return;
         if (seen.size > 3000) { for (const [k, t] of seen) if (now - t > 60000) seen.delete(k); if (seen.size > 3000) seen.clear(); }
@@ -654,7 +654,7 @@
       setConn('ok');
       restoreKnown(code);
       renderMembers();
-      client.subscribe([T('state'), T('m'), T('h'), T('host'), T('cfg'), T('q'), T('ban'), T('p/+'), OLD_PREFIX + roomTopic + '/p/+']);
+      client.subscribe([T('state'), T('m'), T('h'), T('f'), T('host'), T('cfg'), T('q'), T('ban'), T('p/+'), OLD_PREFIX + roomTopic + '/p/+']);
       announce();
       if (isHost) sendState();
       const prevSid = sess.get('tcwt_prevsid_' + code);
@@ -1221,7 +1221,7 @@
     if (key && roomTopic && topic.startsWith(OLD_PREFIX + roomTopic + '/p/')) { onOldPresence(topic, buf, key).catch(() => {}); return; }
     if (!key || !topic.startsWith(base)) return;
     const sub = topic.slice(base.length);
-    if (buf && buf.length > (sub === 'h' || sub === 'm' ? 400000 : 16000)) return;
+    if (buf && buf.length > (sub === 'h' || sub === 'm' ? 400000 : sub === 'f' ? 160000 : 16000)) return;
     const raw = buf && buf.length ? buf.toString() : '';
     const retained = !!(packet && packet.retain);
     inChain = inChain.then(async () => {
@@ -1276,6 +1276,8 @@
       addChat(m, s === cid, txt);
     }
     else if (sub === 'h') onHistory(m.list).catch(() => {});
+    else if (sub === 'f') onChunk(m, s);
+    else if (sub === 'm' && m.k === 'freq') onFileReq(m, s);
     else if (sub === 'm' && m.k === 'bye') onBye(m);
     else if (sub === 'm' && m.k === 'histreq' && typeof m.id === 'string') onHistReq(m.id);
     else if (sub === 'm' && m.k === 'hist') onHist(m);
@@ -2053,6 +2055,7 @@
     if (room) dropRoomLocal();
   });
   function dropRoomLocal() {
+    if (room) dropRoomFiles(room);
     if (client) { const c = client; client = null; try { c.end(true); } catch (e) {} }
     resetRoomState();
     room = ''; roomV = null; roomVT = '';
@@ -2442,6 +2445,39 @@ a.qb{text-decoration:none}
 .minfo{flex:1;min-width:0}
 .mname{font:600 14.5px/1.3 var(--body);color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mnote{font:400 12.5px/1.35 var(--body);color:var(--sub);margin-top:1px}
+.bubble.fbub{padding:4px;max-width:100%}
+.fbox{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fimgb{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:4px;overflow:hidden;line-height:0}
+.bubble .fimg{display:block;max-width:240px;max-height:240px;width:auto;height:auto;margin:0;object-fit:contain}
+.bubble .attimg,.ctools .attimg{width:28px;height:28px;margin:0}
+.fwait{display:flex;align-items:center;justify-content:center;gap:6px;width:200px;max-width:100%;min-height:90px;max-height:200px;padding:8px;border-radius:4px;background:rgba(0,0,0,.25);font:500 12.5px/1.3 var(--body);color:var(--sub);text-align:center}
+.fwait .bi{font-size:18px;flex:none}
+.fcard{display:flex;align-items:center;gap:10px;padding:6px 8px;min-width:200px;max-width:260px}
+.fcard>.bi{font-size:26px;flex:none;opacity:.9}
+.fmeta{flex:1;min-width:0}
+.fname{font:600 13.5px/1.3 var(--body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fsize{font:400 12px/1.3 var(--body);opacity:.8}
+.frisk{font:600 11.5px/1.3 var(--body);color:#ffb86b;margin-top:2px}
+.fdl{flex:none;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:4px;color:inherit;background:rgba(255,255,255,.12);font-size:16px}
+.fdl:hover{background:rgba(255,255,255,.22)}
+.fprog{font:500 11.5px/1.2 var(--body);opacity:.85;padding:0 4px 2px;text-align:right}
+.att{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;margin-left:8px;padding:2px 4px 2px 2px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);font:500 12px/1.2 var(--body);color:var(--sub)}
+.att[hidden]{display:none}
+.att>.bi{font-size:16px;flex:none;margin-left:4px}
+.attimg{width:28px;height:28px;object-fit:cover;border-radius:3px;flex:none}
+.attname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx)}
+.attsize{flex:none;opacity:.8}
+.attx{margin-left:auto;padding:3px 5px;font-size:12px}
+.ctools .attb{margin-left:auto;padding:3px 6px;font-size:16px;color:var(--sub)}
+.ctools .attb:hover{color:var(--tx);background:var(--s2)}
+.ctools .att:not([hidden])+.attb{margin-left:6px}
+[role=tabpanel].dropping .msgs{outline:2px dashed var(--btn);outline-offset:-6px;background:var(--btnsoft)}
+.lbox{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:48px 16px 16px;background:rgba(0,0,0,.86);outline:0;cursor:zoom-out}
+.lbimg{max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 10px 40px rgba(0,0,0,.6);cursor:zoom-out}
+.lbbar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(0,0,0,.55);color:#fff;cursor:default}
+.lbname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14px/1.3 var(--body)}
+.lbbtn{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:4px;background:rgba(255,255,255,.12);color:#fff;font-size:17px;border:0;padding:0}
+.lbbtn:hover{background:rgba(255,255,255,.25)}
 .lnk{color:var(--btn);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}
 .lnk:hover{color:var(--hi)}
 .me .lnk{color:#cfe6ff}
@@ -2727,6 +2763,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     'slash-circle': '<path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/><path d="M11.354 4.646a.5.5 0 0 0-.708 0l-6 6a.5.5 0 0 0 .708.708l6-6a.5.5 0 0 0 0-.708"/>',
     'play-circle': '<path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/><path d="M6.271 5.055a.5.5 0 0 1 .52.038l3.5 2.5a.5.5 0 0 1 0 .814l-3.5 2.5A.5.5 0 0 1 6 10.5v-5a.5.5 0 0 1 .271-.445"/>',
     'arrow-repeat': '<path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41m-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9"/><path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5 5 0 0 0 8 3M3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9z"/>',
+    'image': '<path d="M6.002 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/><path d="M2.002 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2h-12zm12 1a1 1 0 0 1 1 1v6.5l-3.777-1.947a.5.5 0 0 0-.577.093l-3.71 3.71-2.66-1.772a.5.5 0 0 0-.63.062L1.002 12V3a1 1 0 0 1 1-1h12z"/>',
+    'paperclip': '<path d="M4.5 3a2.5 2.5 0 0 1 5 0v9a1.5 1.5 0 0 1-3 0V5a.5.5 0 0 1 1 0v7a.5.5 0 0 0 1 0V3a1.5 1.5 0 1 0-3 0v9a2.5 2.5 0 0 0 5 0V5a.5.5 0 0 1 1 0v7a3.5 3.5 0 1 1-7 0V3z"/>',
+    'download': '<path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/>',
+    'file-down': '<path d="M8.5 6.5a.5.5 0 0 0-1 0v3.793L6.354 9.146a.5.5 0 1 0-.708.708l2 2a.5.5 0 0 0 .708 0l2-2a.5.5 0 0 0-.708-.708L8.5 10.293V6.5z"/><path d="M14 14V4.5L9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2zM9.5 3A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h5.5v2z"/>',
     'file-earmark-text': '<path d="M5.5 7a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1zM5 9.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m0 2a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5"/><path d="M9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4.5zm0 1v2A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z"/>'
   };
   const iconTpl = new Map();
@@ -3098,7 +3138,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const inputEl = h('div', { class: 'input', contenteditable: 'true', role: 'textbox', 'aria-label': 'Üzenet',
     'data-ph': 'Írj üzenetet…', enterkeyhint: 'send', spellcheck: 'true' });
   const shake = () => { inputEl.classList.remove('slow'); void inputEl.offsetWidth; inputEl.classList.add('slow'); };
-  const chatEd = richEditor(inputEl, { ...CHAT_OPT, onEnter: () => sendChat(), onErr: shake });
+  const chatEd = richEditor(inputEl, { ...CHAT_OPT, onEnter: () => sendChat(), onErr: shake, onFiles: fl => stageFiles(fl) });
   const epanel = h('div', { class: 'epanel' },
     h('div', { class: 'ehead' }, h('span', { text: 'Smiley-k' }),
       btn('x', 'x-lg', '', { 'aria-label': 'Smiley-k bezárása', onclick: () => toggleEmoji(false) })),
@@ -3107,11 +3147,19 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return h('button', { class: 'emo', title: smileyName(f), 'aria-label': smileyName(f), onmousedown: e => e.preventDefault(), onclick: () => insertSmiley(f) }, img);
     })));
   const etoggle = h('button', { class: 'etoggle', 'aria-label': 'Smiley-k', onclick: () => toggleEmoji() }, smileyImg('kettospont%20).png'));
+  const attInput = h('input', { type: 'file', hidden: 'hidden', tabindex: '-1' });
+  attInput.addEventListener('change', () => { if (attInput.files && attInput.files.length) stageFiles(attInput.files); attInput.value = ''; });
+  const attBox = h('div', { class: 'att', hidden: 'hidden' });
+  const attBtn = btn('x attb', 'paperclip', '', { title: 'Kép vagy fájl küldése', 'aria-label': 'Kép vagy fájl küldése', onclick: () => attInput.click() });
   const chatEl = h('div', { role: 'tabpanel', style: 'display:flex;flex-direction:column;flex:1 1 0;min-height:0' },
     msgsEl,
-    h('div', { class: 'ctools' }, chatEd.tools),
+    h('div', { class: 'ctools' }, chatEd.tools, attBox, attBtn, attInput),
     h('div', { class: 'composer' }, etoggle, inputEl, btn('send', 'send-fill', '', { 'aria-label': 'Küldés', onclick: sendChat })));
 
+  const hasFiles = e => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
+  chatEl.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; chatEl.classList.add('dropping'); });
+  chatEl.addEventListener('dragleave', e => { if (!chatEl.contains(e.relatedTarget)) chatEl.classList.remove('dropping'); });
+  chatEl.addEventListener('drop', e => { chatEl.classList.remove('dropping'); if (!hasFiles(e)) return; e.preventDefault(); stageFiles(e.dataTransfer.files); });
   const connChip = h('span', { class: 'conn', role: 'status', style: 'display:none' }, dot, connText);
   const logoEl = h('div', { class: 'logo', title: 'Trash2gether – közös nézés' });
   logoEl.innerHTML = LOGO_SVG;
@@ -3414,6 +3462,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (o.stopKeys) { field.addEventListener('keyup', e => e.stopPropagation()); field.addEventListener('keypress', e => e.stopPropagation()); }
     field.addEventListener('paste', e => {
       e.preventDefault();
+      const fl = e.clipboardData && e.clipboardData.files;
+      if (o.onFiles && fl && fl.length) { o.onFiles(fl); return; }
       const raw = (e.clipboardData && e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ');
       if (raw) insertText(raw);
     });
@@ -4050,7 +4100,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         me ? null : avatarEl(r.n, r.ui, 'xs'),
         me ? null : h('b', { title: clean(r.n), text: clean(r.n) }),
         h('span', { text: tm })),
-      h('div', { class: 'bubble' + (onlySmileys(text) ? ' smiley' : ''), title: tm }, richParts(text, r.v, !r.mf)));
+      r.fi ? h('div', { class: 'bubble fbub', title: tm }, fileBox(r))
+        : h('div', { class: 'bubble' + (onlySmileys(text) ? ' smiley' : ''), title: tm }, richParts(text, r.v, !r.mf)));
   }
 
   const LOG_MAX = 150, HIST_MAX = 100;
@@ -4290,7 +4341,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       ts: typeof msg.ts === 'number' && isFinite(msg.ts) && msg.ts > 0 ? Math.min(msg.ts, Date.now()) : Date.now(),
       c: typeof msg.c === 'string' ? msg.c.slice(0, 20) : null,
       n: cleanName(msg.n), m, ui: validUi(msg.ui), mf: chatFmt(typeof msg.mf2 === 'string' ? msg.mf2 : msg.mf),
-      v: typeof msg.v === 'string' && /^\d{1,10}$/.test(msg.v) ? msg.v : undefined
+      v: typeof msg.v === 'string' && /^\d{1,10}$/.test(msg.v) ? msg.v : undefined,
+      fi: cleanFi(msg.fi)
     };
   }
 
@@ -4453,6 +4505,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
 
   function sendChat() {
+    if (pendingFile && room) { const pf = pendingFile; pendingFile = null; paintAtt(); sendFile(pf).catch(() => showToast([icon('exclamation-circle'), h('span', { text: ' A fájlt nem sikerült elküldeni' })], 2500, '')); }
     const us = richUnits(codesToSmileys(chatEd.value()), CHAT_OPT);
     const text = noteString(us, true).slice(0, MSG_MAX), fmt = us.some(u => u.f & 7) ? fmtUpTo(us, 7) : undefined, fmt2 = us.some(u => u.f & 8) ? noteString(us) : undefined;
     if (!text || !room) return;
@@ -4469,6 +4522,306 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
 
   let sendTimes = [], histPubTimer = null;
+
+  const FILE_MAX = 8 * 1048576, GIF_MAX = 4 * 1048576, CHUNK = 48 * 1024, IMG_DIM = 2048, PACE_MS = 80;
+  const IMG_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+  const RISKY_EXT = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|hta|ps1|psm1|jar|apk|lnk|reg|dll|cpl|msc|appx|dmg|pkg|sh|run|bin|iso|html?|svg)$/i;
+  const fileMem = new Map(), fileRx = new Map(), fileTx = new Map(), fileState = new Map(), fileEarly = new Map(), fileServe = new Map();
+  let pendingFile = null, fileDbP = null;
+  const fmtSize = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+  function sniff(b) {
+    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+    if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'image/gif';
+    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+    return '';
+  }
+  const cleanFileName = (nm, img) => chatClean(String(nm || ''), 200).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/^[.\s]+/, '').trim().slice(-80) || (img ? 'kep' : 'fajl');
+  function cleanFi(fi) {
+    if (!fi || typeof fi !== 'object' || Array.isArray(fi)) return undefined;
+    const sz = Number.isInteger(fi.sz) && fi.sz > 0 && fi.sz <= FILE_MAX ? fi.sz : 0;
+    if (typeof fi.id !== 'string' || !/^[a-z0-9]{12}$/.test(fi.id) || !sz || fi.n !== Math.ceil(sz / CHUNK) || typeof fi.hs !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(fi.hs)) return undefined;
+    const img = fi.ty === 'img' && IMG_TYPES.has(fi.mt) && (fi.mt !== 'image/gif' || sz <= GIF_MAX);
+    const dim = x => (Number.isInteger(x) && x > 0 && x <= 20000 ? x : undefined);
+    const out = { id: fi.id, sz, n: fi.n, ty: img ? 'img' : 'file', nm: cleanFileName(fi.nm, img), hs: fi.hs };
+    if (img) { out.mt = fi.mt; out.w = dim(fi.w); out.h = dim(fi.h); }
+    if (typeof fi.sd === 'string' && /^[a-z0-9]{1,20}$/.test(fi.sd)) out.sd = fi.sd;
+    return out;
+  }
+  function fileDb() {
+    if (!fileDbP) {
+      fileDbP = new Promise(res => {
+        let r = null;
+        try { r = indexedDB.open('vx-cache', 1); } catch (e) { res(null); return; }
+        r.onupgradeneeded = () => { try { r.result.createObjectStore('f', { keyPath: 'id' }); } catch (e) {} };
+        r.onsuccess = () => res(r.result);
+        r.onerror = r.onblocked = () => res(null);
+      });
+    }
+    return fileDbP;
+  }
+  async function dbOp(mode, fn) {
+    const db = await fileDb();
+    if (!db) return null;
+    return new Promise(res => {
+      try {
+        const tx = db.transaction('f', mode), req = fn(tx.objectStore('f'));
+        tx.oncomplete = () => res(req && 'result' in req ? req.result : true);
+        tx.onerror = tx.onabort = () => res(null);
+      } catch (e) { res(null); }
+    });
+  }
+  let pruneT = null;
+  function dbPrune(dropRoom) {
+    clearTimeout(pruneT);
+    pruneT = setTimeout(async () => {
+      const all = await dbOp('readonly', st => st.getAll());
+      if (!Array.isArray(all)) return;
+      const now = Date.now(), del = [];
+      let tot = 0, cnt = 0;
+      all.sort((a, b) => (b.ts || 0) - (a.ts || 0)).forEach(x => {
+        tot += x.sz || 0; cnt++;
+        if (x.room === dropRoom || now - (x.ts || 0) > 7 * 86400000 || cnt > 80 || tot > 80 * 1048576) del.push(x.id);
+      });
+      if (del.length) await dbOp('readwrite', st => { del.forEach(id => st.delete(id)); return null; });
+    }, dropRoom ? 0 : 1500);
+  }
+  function dropRoomFiles(code) {
+    fileMem.forEach(f => URL.revokeObjectURL(f.url));
+    fileMem.clear(); fileRx.clear(); fileEarly.clear(); fileState.clear();
+    pendingFile = null; paintAtt();
+    dbPrune(code);
+  }
+  function memFile(id, blob) {
+    const old = fileMem.get(id);
+    if (old) return old;
+    const f = { blob, url: URL.createObjectURL(blob) };
+    fileMem.set(id, f);
+    if (fileMem.size > 80) { const [k, v] = fileMem.entries().next().value; URL.revokeObjectURL(v.url); fileMem.delete(k); }
+    return f;
+  }
+  const recOfFile = id => chatLog.find(x => x.fi && x.fi.id === id);
+  function refreshFile(id) {
+    const r = recOfFile(id);
+    if (!r) return;
+    msgsEl.querySelectorAll('.fbox[data-fid="' + id + '"]').forEach(el => el.replaceWith(fileBox(r)));
+  }
+  function fileStatus(fi) {
+    const tx = fileTx.get(fi.id), tr = fileRx.get(fi.id), st = fileState.get(fi.id);
+    if (tx) return 'Küldés… ' + Math.floor(tx.done / tx.n * 100) + '%';
+    if (tr) return (fi.ty === 'img' ? 'Kép érkezik… ' : 'Fájl érkezik… ') + Math.floor(tr.got / tr.n * 100) + '%';
+    if (st === 'bad') return 'Sérült fájl';
+    if (st === 'miss') return fi.ty === 'img' ? 'A kép már nem érhető el' : 'A fájl már nem érhető el';
+    return 'Betöltés…';
+  }
+  function fileBox(r) {
+    const fi = r.fi, mem = fileMem.get(fi.id);
+    if (!mem && !fileState.has(fi.id)) { fileState.set(fi.id, 'load'); Promise.resolve().then(() => ensureFile(r)); }
+    const box = h('div', { class: 'fbox ' + fi.ty, 'data-fid': fi.id });
+    if (fi.ty === 'img') {
+      const ar = fi.w && fi.h ? 'aspect-ratio:' + fi.w + '/' + fi.h : '';
+      if (mem) {
+        const img = h('img', { class: 'fimg', alt: fi.nm, src: mem.url, decoding: 'async', draggable: 'false', style: ar });
+        box.append(h('button', { type: 'button', class: 'fimgb', title: fi.nm + ' – megnyitás nagyban', 'aria-label': 'Kép megnyitása: ' + fi.nm, onclick: () => openLightbox(fi) }, img));
+      } else box.append(h('div', { class: 'fwait', style: ar }, icon('image'), h('span', { class: 'fst', text: fileStatus(fi) })));
+    } else {
+      const risky = RISKY_EXT.test(fi.nm);
+      box.append(h('div', { class: 'fcard' }, icon('file-down'),
+        h('div', { class: 'fmeta' }, h('div', { class: 'fname', title: fi.nm, text: fi.nm }),
+          h('div', { class: 'fsize', text: fmtSize(fi.sz) + (mem ? '' : ' · ' + fileStatus(fi)) }),
+          risky ? h('div', { class: 'frisk', text: 'Futtatható fájl – csak akkor nyisd meg, ha megbízol a küldőben.' }) : null),
+        mem ? h('a', { class: 'fdl', href: mem.url, download: fi.nm, title: 'Letöltés', 'aria-label': 'Letöltés: ' + fi.nm }, icon('download')) : null));
+    }
+    const tx = fileTx.get(fi.id);
+    if (tx && mem) box.append(h('div', { class: 'fprog', text: fileStatus(fi) }));
+    return box;
+  }
+  function paintProgress(id) {
+    const r = recOfFile(id);
+    if (!r) return;
+    msgsEl.querySelectorAll('.fbox[data-fid="' + id + '"] .fst, .fbox[data-fid="' + id + '"] .fprog').forEach(el => { el.textContent = fileStatus(r.fi); });
+  }
+  async function ensureFile(r) {
+    const fi = r.fi;
+    if (fileMem.has(fi.id) || fileRx.has(fi.id)) return;
+    const got = await dbOp('readonly', st => st.get(fi.id));
+    if (got && got.blob) { memFile(fi.id, got.blob); fileState.delete(fi.id); refreshFile(fi.id); return; }
+    if (r.c === cid || !r.c) { fileState.set(fi.id, 'miss'); refreshFile(fi.id); return; }
+    startRx(fi, r.c, Date.now() - r.ts < 20000);
+  }
+  function startRx(fi, owner, live) {
+    if (fileMem.has(fi.id) || fileRx.has(fi.id)) return;
+    const mine = [...fileRx.values()].filter(t => t.owner === owner).length;
+    if (fileRx.size >= 6 || mine >= 3) { fileState.set(fi.id, 'miss'); refreshFile(fi.id); return; }
+    const tr = { id: fi.id, owner, n: fi.n, sz: fi.sz, hs: fi.hs, ty: fi.ty, mt: fi.mt, parts: new Array(fi.n), got: 0, at: Date.now(), tries: 0 };
+    fileRx.set(fi.id, tr);
+    fileState.delete(fi.id);
+    (fileEarly.get(fi.id) || []).forEach(c => addChunk(tr, c.s, c.i, c.d));
+    fileEarly.delete(fi.id);
+    refreshFile(fi.id);
+    if (!live) askFile(tr);
+    tr.timer = setInterval(() => {
+      if (!fileRx.has(tr.id)) { clearInterval(tr.timer); return; }
+      if (Date.now() - tr.at < 5000) return;
+      if (tr.tries >= 4 || !room) { clearInterval(tr.timer); fileRx.delete(tr.id); fileState.set(tr.id, 'miss'); refreshFile(tr.id); return; }
+      askFile(tr);
+    }, 2500);
+  }
+  function askFile(tr) {
+    tr.tries++; tr.at = Date.now();
+    const miss = [];
+    for (let i = 0; i < tr.n && miss.length < 200; i++) if (!tr.parts[i]) miss.push(i);
+    publish('m', { id: sid, c: cid, k: 'freq', to: tr.owner, f: tr.id, miss: miss.length === tr.n ? undefined : miss });
+  }
+  function onChunk(m, s) {
+    if (m.k !== 'fc' || typeof m.f !== 'string' || !/^[a-z0-9]{12}$/.test(m.f) || !Number.isInteger(m.i) || typeof m.d !== 'string' || m.d.length > CHUNK * 4 / 3 + 8) return;
+    const tr = fileRx.get(m.f);
+    if (tr) { addChunk(tr, s, m.i, m.d); return; }
+    if (fileMem.has(m.f)) return;
+    const early = fileEarly.get(m.f) || [];
+    if (!fileEarly.has(m.f)) { if (fileEarly.size >= 4) return; fileEarly.set(m.f, early); setTimeout(() => fileEarly.delete(m.f), 15000); }
+    if (early.length < 40) early.push({ s, i: m.i, d: m.d });
+  }
+  function addChunk(tr, s, i, d) {
+    if (s !== tr.owner || i < 0 || i >= tr.n || tr.parts[i]) return;
+    let b = null;
+    try { b = fromB64(d); } catch (e) { return; }
+    if (b.length !== (i < tr.n - 1 ? CHUNK : tr.sz - CHUNK * (tr.n - 1))) return;
+    tr.parts[i] = b; tr.got++; tr.at = Date.now();
+    if (tr.got === tr.n) finishRx(tr).catch(() => {});
+    else if (tr.got % 2 === 0) paintProgress(tr.id);
+  }
+  async function finishRx(tr) {
+    fileRx.delete(tr.id); clearInterval(tr.timer);
+    const all = new Uint8Array(tr.sz);
+    tr.parts.forEach((p, i) => all.set(p, i * CHUNK));
+    tr.parts = null;
+    const hs = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', all)));
+    let type = 'application/octet-stream';
+    if (tr.ty === 'img') type = sniff(all.subarray(0, 16));
+    if (hs !== tr.hs || (tr.ty === 'img' && type !== tr.mt)) { fileState.set(tr.id, 'bad'); refreshFile(tr.id); return; }
+    const blob = new Blob([all], { type });
+    memFile(tr.id, blob);
+    dbOp('readwrite', st => st.put({ id: tr.id, room, blob, sz: tr.sz, ts: Date.now() })).then(() => dbPrune());
+    refreshFile(tr.id);
+  }
+  async function onFileReq(m, s) {
+    if (m.to !== cid || typeof m.f !== 'string' || !/^[a-z0-9]{12}$/.test(m.f)) return;
+    const r = recOfFile(m.f);
+    if (!r || r.c !== cid) return;
+    if (r.fi.sd && r.fi.sd !== sid && ownTabs.has(r.fi.sd)) return;
+    const last = fileServe.get(m.f) || 0;
+    if (Date.now() - last < 8000 || fileTx.size >= 2) return;
+    fileServe.set(m.f, Date.now());
+    let f = fileMem.get(m.f);
+    if (!f) { const got = await dbOp('readonly', st => st.get(m.f)); if (got && got.blob) f = memFile(m.f, got.blob); }
+    if (!f) return;
+    const bytes = new Uint8Array(await f.blob.arrayBuffer());
+    const n = Math.ceil(bytes.length / CHUNK);
+    const only = Array.isArray(m.miss) ? [...new Set(m.miss.filter(i => Number.isInteger(i) && i >= 0 && i < n))].slice(0, 200) : null;
+    pushChunks(m.f, bytes, only && only.length ? only : null).catch(() => {});
+  }
+  async function pushChunks(id, bytes, only) {
+    const n = Math.ceil(bytes.length / CHUNK), list = only || [...Array(n).keys()];
+    const st = { done: 0, n: list.length };
+    fileTx.set(id, st);
+    paintProgress(id);
+    try {
+      for (const i of list) {
+        if (!room) break;
+        await publish('f', { id: sid, c: cid, k: 'fc', f: id, i, d: toB64(bytes.subarray(i * CHUNK, Math.min(bytes.length, (i + 1) * CHUNK))) });
+        st.done++;
+        if (st.done % 2 === 0 || st.done === st.n) paintProgress(id);
+        await sleep(PACE_MS);
+      }
+    } finally { fileTx.delete(id); refreshFile(id); }
+  }
+  async function prepFile(f) {
+    if (!f || !f.size) throw new Error('Üres fájl.');
+    const mt = sniff(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
+    if (mt === 'image/gif') {
+      if (f.size > GIF_MAX) throw new Error('A GIF legfeljebb 4 MB lehet.');
+      let w, hh;
+      try { const bm = await createImageBitmap(f); w = bm.width; hh = bm.height; bm.close(); } catch (e) {}
+      return { blob: f, nm: cleanFileName(f.name, true), ty: 'img', mt, w, h: hh };
+    }
+    if (mt) {
+      try {
+        const bm = await createImageBitmap(f);
+        const sc = Math.min(1, IMG_DIM / Math.max(bm.width, bm.height));
+        const w = Math.max(1, Math.round(bm.width * sc)), hh = Math.max(1, Math.round(bm.height * sc));
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = hh;
+        cv.getContext('2d').drawImage(bm, 0, 0, w, hh);
+        bm.close();
+        let out = await new Promise(res => cv.toBlob(res, 'image/webp', 0.85));
+        if (!out || out.type !== 'image/webp') out = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.85));
+        let omt = out ? sniff(new Uint8Array(await out.slice(0, 16).arrayBuffer())) : '';
+        if (!out || !omt || (sc === 1 && f.size <= out.size && f.size <= FILE_MAX)) { out = f; omt = mt; }
+        if (out.size > FILE_MAX) throw new Error('A kép túl nagy.');
+        const base = cleanFileName(f.name, true).replace(/\.[a-z0-9]{2,5}$/i, '');
+        const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[omt];
+        return { blob: out, nm: base + ext, ty: 'img', mt: omt, w, h: hh };
+      } catch (e) { if (/túl nagy/.test(e.message)) throw e; }
+    }
+    if (f.size > FILE_MAX) throw new Error('Legfeljebb 8 MB-os fájlt küldhetsz.');
+    return { blob: f, nm: cleanFileName(f.name, false), ty: 'file' };
+  }
+  async function stageFiles(list) {
+    const f = list && list[0];
+    if (!f) return;
+    if (!room) { shake(); return; }
+    try { pendingFile = await prepFile(f); } catch (e) { showToast([icon('exclamation-circle'), h('span', { text: ' ' + (e.message || 'Ezt a fájlt nem lehet elküldeni.') })], 2600, ''); return; }
+    paintAtt();
+    chatEd.focus();
+  }
+  function paintAtt() {
+    try { void attBox; } catch (e) { return; }
+    if (attBox._url) { URL.revokeObjectURL(attBox._url); attBox._url = null; }
+    if (!pendingFile) { attBox.hidden = true; attBox.replaceChildren(); return; }
+    const pf = pendingFile;
+    let thumb = icon('file-down');
+    if (pf.ty === 'img') { attBox._url = URL.createObjectURL(pf.blob); thumb = h('img', { class: 'attimg', alt: '', src: attBox._url }); }
+    attBox.replaceChildren(thumb, h('span', { class: 'attname', title: pf.nm, text: pf.nm }), h('span', { class: 'attsize', text: fmtSize(pf.blob.size) }),
+      btn('x attx', 'x-lg', '', { title: 'Mégse', 'aria-label': 'Csatolmány elvetése', onclick: () => { pendingFile = null; paintAtt(); } }));
+    attBox.hidden = false;
+    attBox.title = 'Enterrel vagy a küldés gombbal elküldöd';
+  }
+  async function sendFile(pf) {
+    if (!room) return;
+    const bytes = new Uint8Array(await pf.blob.arrayBuffer());
+    if (!bytes.length || bytes.length > FILE_MAX) return;
+    const id = rand(12), n = Math.ceil(bytes.length / CHUNK);
+    const hs = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    const fi = { id, nm: pf.nm, sz: bytes.length, n, ty: pf.ty, hs, sd: sid };
+    if (pf.ty === 'img') { fi.mt = pf.mt; if (pf.w) fi.w = pf.w; if (pf.h) fi.h = pf.h; }
+    const blob = new Blob([bytes], { type: pf.ty === 'img' ? pf.mt : 'application/octet-stream' });
+    memFile(id, blob);
+    dbOp('readwrite', st => st.put({ id, room, blob, sz: bytes.length, ts: Date.now() })).then(() => dbPrune());
+    const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi,
+      m: (pf.ty === 'img' ? '🖼️ Kép: ' : '📎 Fájl: ') + pf.nm, fi, v: vidId(roomV) || undefined };
+    const rec = addChat(msg, true);
+    publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
+    clearTimeout(histPubTimer);
+    histPubTimer = setTimeout(publishHistory, 2500);
+    await pushChunks(id, bytes, null);
+  }
+  let lbox = null;
+  function closeLightbox() { if (lbox) { lbox.remove(); lbox = null; } }
+  function openLightbox(fi) {
+    const f = fileMem.get(fi.id);
+    if (!f) return;
+    closeLightbox();
+    lbox = h('div', { class: 'lbox', role: 'dialog', 'aria-label': fi.nm, tabindex: '-1' },
+      h('div', { class: 'lbbar' }, h('span', { class: 'lbname', title: fi.nm, text: fi.nm }),
+        h('a', { class: 'lbbtn', href: f.url, download: fi.nm, title: 'Letöltés', 'aria-label': 'Letöltés' }, icon('download')),
+        btn('lbbtn', 'x-lg', '', { title: 'Bezárás', 'aria-label': 'Bezárás', onclick: closeLightbox })),
+      h('img', { class: 'lbimg', alt: fi.nm, src: f.url, draggable: 'false' }));
+    lbox.addEventListener('click', e => { if (e.target === lbox || e.target.classList.contains('lbimg')) closeLightbox(); });
+    lbox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); } });
+    rootEl.append(lbox);
+    lbox.focus();
+  }
   function insertSmiley(f) {
     if (!SMILEY_SET.has(f)) return;
     if (chatEd.smCount() >= SMILEY_MAX) { shake(); return; }
