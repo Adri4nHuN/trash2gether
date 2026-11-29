@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.45
+// @version      1.46
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.45';
+  const SCRIPT_VERSION = '1.46';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -158,6 +158,63 @@
   if (!vinfo || typeof vinfo !== 'object' || Array.isArray(vinfo)) vinfo = {};
   for (const k of Object.keys(vinfo)) if (!/^\d{1,10}$/.test(k) || !vinfo[k] || typeof vinfo[k] !== 'object' || !(Date.now() - (vinfo[k].at || 0) < VI_TTL)) delete vinfo[k];
   const viPending = new Set(), viWait = [], cardRec = new WeakMap();
+  let thumbPick = {};
+  try { thumbPick = JSON.parse(store.get('tcwt_th') || '{}') || {}; } catch (e) {}
+  if (typeof thumbPick !== 'object' || Array.isArray(thumbPick)) thumbPick = {};
+  let thumbSaveT = null;
+  function noteThumb(id, f) {
+    if (!/^\d{1,10}$/.test(id) || !/^\d{1,3}\.jpg$/.test(f) || thumbPick[id] === f) return;
+    delete thumbPick[id]; thumbPick[id] = f;
+    const ks = Object.keys(thumbPick);
+    if (ks.length > 400) ks.slice(0, ks.length - 400).forEach(k => delete thumbPick[k]);
+    clearTimeout(thumbSaveT);
+    thumbSaveT = setTimeout(() => store.set('tcwt_th', JSON.stringify(thumbPick)), 800);
+  }
+  function scanThumbs(root) {
+    try {
+      root.querySelectorAll('a[href*="/video/"] img[src*="/media/videos/tmb/"]').forEach(im => {
+        const m = /\/media\/videos\/tmb\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(im.getAttribute('src') || '');
+        const a = im.closest('a');
+        if (m && a && vidId(new URL(a.getAttribute('href'), location.origin).pathname) === m[1]) noteThumb(m[1], m[2]);
+      });
+    } catch (e) {}
+  }
+  setTimeout(() => scanThumbs(document), 1200);
+  const tmbUrl = id => location.origin + '/media/videos/tmb/' + id + '/' + (thumbPick[id] || 'default.jpg');
+  function isFlat(im) {
+    try {
+      const c = document.createElement('canvas'); c.width = 16; c.height = 9;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, 16, 9);
+      const d = g.getImageData(0, 0, 16, 9).data, lo = [255, 255, 255], hi = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], d[i + k]); hi[k] = Math.max(hi[k], d[i + k]); }
+      return hi[0] - lo[0] < 14 && hi[1] - lo[1] < 14 && hi[2] - lo[2] < 14;
+    } catch (e) { return false; }
+  }
+  const thumbTry = new Map();
+  function fixThumb(img) {
+    img.addEventListener('load', () => {
+      const id = img.dataset.vid;
+      if (!id || !/\/default\.jpg$/.test(img.src) || !isFlat(img)) return;
+      const cand = ['1.jpg', '5.jpg', '10.jpg'];
+      let job = thumbTry.get(id);
+      if (!job) {
+        job = new Promise(res => {
+          let k = 0;
+          const next = () => {
+            if (k >= cand.length) { res(''); return; }
+            const f = cand[k++], t = new Image();
+            t.onload = () => { if (isFlat(t)) next(); else res(f); };
+            t.onerror = next;
+            t.src = location.origin + '/media/videos/tmb/' + id + '/' + f;
+          };
+          next();
+        });
+        thumbTry.set(id, job);
+      }
+      job.then(f => { if (f && img.dataset.vid === id) { noteThumb(id, f); img.src = tmbUrl(id); } });
+    });
+    return img;
+  }
   let viLeft = 12, viActive = 0;
   const siteCred = () => (/(?:^|;\s*)p18=/.test(document.cookie) ? 'omit' : 'same-origin');
   let siteLast = 0, siteChain = Promise.resolve();
@@ -1576,7 +1633,7 @@
     renderMembers();
   }
   const cfgMsg = () => ({ id: sid, c: cid, lock: locked, fs: fileMode || undefined, v: lockV });
-  const FILE_MODES = ['mindenki küldhet fájlt 📎', 'csak a host küldhet fájlt 📎', 'a fájlküldés ki van kapcsolva 🚫'];
+  const FILE_MODES = ['mindenki küldhet fájlokat 📎', 'csak a host küldhet fájlokat 📎', 'a fájlküldés ki van kapcsolva 🚫'];
   let fmodeAt = 0;
   function setFileMode(mode) {
     if (!isHost || Date.now() - fmodeAt < 1000) return;
@@ -2891,7 +2948,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     v.play().then(() => { setActivity(''); requestSync(); }, () => {});
   } });
   const hostTxt = h('div');
-  const thumbEl = h('img', { class: 'vthumb', alt: '', decoding: 'async', referrerpolicy: 'same-origin' });
+  const thumbEl = fixThumb(h('img', { class: 'vthumb', alt: '', decoding: 'async', referrerpolicy: 'same-origin' }));
   let thumbBad = '';
   thumbEl.addEventListener('error', () => { thumbBad = thumbEl.getAttribute('src'); thumbEl.style.display = 'none'; });
   const vcapEl = h('div', { class: 'vcap' }), vtitleEl = h('div', { class: 'vtitle' });
@@ -3013,6 +3070,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (!id || got.has(id)) continue;
       got.add(id);
       const img = box.querySelector('img'), tm = box.querySelector('.time');
+      const tp = img && /\/media\/videos\/tmb\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(img.getAttribute('src') || '');
+      if (tp && tp[1] === id) noteThumb(id, tp[2]);
       out.push({ id, p: videoPath(u.pathname) || '/video/' + id, t: clean((img && (img.getAttribute('title') || img.getAttribute('alt'))) || 'Videó', TITLE_MAX), d: parseDur(tm ? tm.textContent : ''), a18: !!(img && img.classList.contains('BLURTHIS')) });
       if (out.length >= 24) break;
     }
@@ -3081,7 +3140,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   const isA18 = (id, it) => !!((it && it.a18) || (vinfo[id] && vinfo[id].a18));
   function qRow(it, mode, idx) {
-    const img = h('img', { class: 'qthumb' + (isA18(it.id, it) ? ' a18' : ''), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', src: location.origin + '/media/videos/tmb/' + it.id + '/default.jpg' });
+    const img = fixThumb(h('img', { class: 'qthumb' + (isA18(it.id, it) ? ' a18' : ''), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': it.id, src: tmbUrl(it.id) }));
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
     if (mode === 'q' && !viDone(it.id)) wantVideoInfo(it.id, true);
     const vi = vinfo[it.id] || {};
@@ -4082,16 +4141,18 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       setText(noticeAdd.querySelector('span'), had ? 'Listán van' : 'Listához adás');
     }
     const tid = mode === 'go' && vidId(roomV);
-    const src = tid ? location.origin + '/media/videos/tmb/' + tid + '/default.jpg' : '';
-    if (src && thumbEl.getAttribute('src') !== src) thumbEl.src = src;
+    const src = tid ? tmbUrl(tid) : '';
+    if (tid) thumbEl.dataset.vid = tid;
+    if (src && thumbEl.src !== src) thumbEl.src = src;
     if (tid) { if (!viDone(tid)) wantVideoInfo(tid, true); thumbEl.classList.toggle('a18', isA18(tid)); }
     setShow(thumbEl, src && src !== thumbBad);
     const lockTxt = locked ? '🔒 Csak a host kontrollál' : (isHost ? '🔓 Mindenki kontrollálhat' : '');
     setText(lockNote, lockTxt);
     if (lockNote.classList.contains('open') === locked) lockNote.classList.toggle('open', !locked);
     setShow(lockNote, lockTxt);
-    const fTxt = fileMode === 1 ? '📎 Csak a host küldhet fájlt' : fileMode === 2 ? '🚫 Fájlküldés kikapcsolva' : '';
+    const fTxt = fileMode === 1 ? '📎 Csak a host küldhet fájlokat' : fileMode === 2 ? '🚫 A fájlküldés ki van kapcsolva' : (isHost ? '📎 Mindenki küldhet fájlokat' : '');
     setText(fmodeNote, fTxt);
+    fmodeNote.classList.toggle('open', fileMode === 0);
     setShow(fmodeNote, fTxt);
     setShow(hostInfo, txt || lockTxt || fTxt);
     updateLockUi();
@@ -4185,9 +4246,27 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         me ? null : avatarEl(r.n, r.ui, 'xs'),
         me ? null : h('b', { title: clean(r.n), text: clean(r.n) }),
         h('span', { text: tm })),
-      r.fi ? h('div', { class: 'bubble fbub', title: tm }, fileBox(r))
-        : h('div', { class: 'bubble' + (onlySmileys(text) ? ' smiley' : ''), title: tm }, richParts(text, r.v, !r.mf)),
-      r.fi ? null : embedsOf(r));
+      r.fi ? h('div', { class: 'bubble fbub', title: tm }, fileBox(r)) : null,
+      r.fi ? null : textAndEmbeds(r, text, tm));
+  }
+  function textAndEmbeds(r, text, tm) {
+    const ei = r.e ? null : embedsOf(r);
+    let body = text, plain = !r.mf;
+    if (ei) {
+      const cut = new Set();
+      ei.cut.forEach(c => { for (let i = c.a; i < c.b; i++) cut.add(i); });
+      const left = ei.units.filter((u, i) => !cut.has(i));
+      let a = 0, b = left.length;
+      while (a < b && !left[a].s && /\s/.test(left[a].c)) a++;
+      while (b > a && !left[b - 1].s && /\s/.test(left[b - 1].c)) b--;
+      const rest = left.slice(a, b).filter((u, i, arr) => !(i && !u.s && !arr[i - 1].s && / /.test(u.c) && / /.test(arr[i - 1].c)));
+      body = rest.length ? noteString(rest) : '';
+      plain = false;
+    }
+    const out = [];
+    if (body) out.push(h('div', { class: 'bubble' + (onlySmileys(body) ? ' smiley' : ''), title: tm }, richParts(body, r.v, plain)));
+    if (ei) { if (!body) ei.node.title = tm; out.push(ei.node); }
+    return out;
   }
 
   const LOG_MAX = 150, HIST_MAX = 100;
@@ -4291,6 +4370,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function parseVideoPage(html) {
     const d = typeof html === 'string' ? new DOMParser().parseFromString(html, 'text/html') : html;
+    if (d !== document) scanThumbs(d);
     const sub = d.querySelector('.content-left .card-sub') || d.querySelector('.card-sub');
     const up = sub && sub.querySelector('a[href^="/user/"] .bold');
     const eye = sub && sub.querySelector('i.fa-eye, i.bi-eye-fill');
@@ -4395,7 +4475,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const path = videoPath(r.vp);
     const tm = r.ts ? new Date(r.ts).toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' }) : '';
     if (!viDone(vid)) wantVideoInfo(vid);
-    const img = h('img', { class: 'sthumb' + (vinfo[vid] && vinfo[vid].a18 ? ' a18' : ''), alt: '', decoding: 'async', referrerpolicy: 'same-origin', src: location.origin + '/media/videos/tmb/' + vid + '/default.jpg' });
+    const img = fixThumb(h('img', { class: 'sthumb' + (vinfo[vid] && vinfo[vid].a18 ? ' a18' : ''), alt: '', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': vid, src: tmbUrl(vid) }));
     img.addEventListener('error', () => img.remove());
     const meta = cardMeta(vid);
     const kids = [img, h('div', { class: 'sinfo' }, h('div', { class: 'scap', text: 'Új videó' + (tm ? ' · ' + tm : '') }), hoverMarq(h('div', { class: 'stitle', text: title })), meta || [])];
@@ -4668,10 +4748,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     try { void attBtn; } catch (e) { return; }
     const ok = !room || canSendFiles();
     attBtn.disabled = !ok;
-    attBtn.title = ok ? 'Kép vagy fájl küldése' : fileMode === 2 ? 'A host kikapcsolta a fájlküldést' : 'Csak a host küldhet fájlt';
+    attBtn.title = ok ? 'Kép vagy fájl küldése' : fileMode === 2 ? 'A host kikapcsolta a fájlküldést' : 'Csak a host küldhet fájlokat';
     if (!ok && pendingFile) { pendingFile = null; paintAtt(); }
   }
-  const noFilesMsg = () => (fileMode === 2 ? ' A host kikapcsolta a fájlküldést' : ' Ebben a szobában csak a host küldhet fájlt');
+  const noFilesMsg = () => (fileMode === 2 ? ' A host kikapcsolta a fájlküldést' : ' Ebben a szobában csak a host küldhet fájlokat');
   const fmtSize = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
   function sniff(b) {
     if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
@@ -5111,7 +5191,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (list.length >= 2) break;
     }
     if (!list.length) return null;
-    return h('div', { class: 'embeds' }, list.map(e => embedCard(e, (r.c || '') + '/' + r.id)));
+    const cut = findLinks(units).filter(l => { const e = embedOf(l.href); return e && seen.has(e.k + e.id); });
+    return { units, cut, node: h('div', { class: 'embeds' }, list.map(e => embedCard(e, (r.c || '') + '/' + r.id))) };
   }
   function ytTitle(id) {
     const c = ytInfo.get(id);
@@ -5161,7 +5242,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function tcPlayer(e, i) {
     const url = location.origin + (i.src || '/media/videos/h264/' + e.id + '_HD.mp4');
-    const v = h('video', { class: 'embframe', controls: '', playsinline: '', preload: 'auto', poster: location.origin + '/media/videos/tmb/' + e.id + '/default.jpg' });
+    const v = h('video', { class: 'embframe', controls: '', playsinline: '', preload: 'auto', poster: tmbUrl(e.id) });
     const wrap = h('div', { class: 'embvwrap' }, v);
     let want = e.s || 0, tries = 0, lastT = -1, stuck = 0;
     const go = () => {
@@ -5200,7 +5281,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const vi = isTc ? vinfo[e.id] || {} : {};
     if (isTc && !viDone(e.id)) wantVideoInfo(e.id, true);
     const img = h('img', { class: 'embimg' + (vi.a18 ? ' a18' : ''), alt: '', decoding: 'async', loading: 'lazy',
-      referrerpolicy: isTc ? 'same-origin' : 'no-referrer', src: isTc ? location.origin + '/media/videos/tmb/' + e.id + '/default.jpg' : 'https://i.ytimg.com/vi/' + e.id + '/hqdefault.jpg' });
+      referrerpolicy: isTc ? 'same-origin' : 'no-referrer', src: isTc ? tmbUrl(e.id) : 'https://i.ytimg.com/vi/' + e.id + '/hqdefault.jpg' });
+    if (isTc) { img.dataset.vid = e.id; fixThumb(img); }
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
     const title = h('a', { class: 'embt', href, target: '_blank', rel: 'noopener noreferrer', title: 'Megnyitás új lapon', text: isTc ? vi.t || 'Trash City videó' : 'YouTube videó' });
     const meta = h('div', { class: 'embm', text: isTc ? tcMeta(e.id) : 'YouTube' + (e.s ? ' · ' + fmtTime(e.s) + '-től' : '') });
@@ -5378,7 +5460,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const until = Date.now() + WAIT_S * 1000;
       const capBase = n.q ? 'Következő a listáról' : 'Következő videó';
       const cap = h('div', { class: 'vx-ncap', text: braked ? capBase : capBase + ' ' + WAIT_S + ' mp múlva' });
-      const img = h('img', { class: 'vx-nimg', alt: '', style: n.a18 || (vinfo[n.id] && vinfo[n.id].a18) ? 'filter:blur(14px)' : '', src: location.origin + '/media/videos/tmb/' + n.id + '/default.jpg' });
+      const img = fixThumb(h('img', { class: 'vx-nimg', alt: '', style: n.a18 || (vinfo[n.id] && vinfo[n.id].a18) ? 'filter:blur(14px)' : '', 'data-vid': n.id, src: tmbUrl(n.id) }));
       img.addEventListener('error', () => img.remove());
       card = h('div', { class: 'vx-next' },
         cap, img, h('div', { class: 'vx-ntitle', text: n.title }),
