@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.40
+// @version      1.41
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.40';
+  const SCRIPT_VERSION = '1.41';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2460,6 +2460,11 @@ a.qb{text-decoration:none}
 .frisk{font:600 11.5px/1.3 var(--body);color:#ffb86b;margin-top:2px}
 .fdl{flex:none;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:4px;color:inherit;background:rgba(255,255,255,.12);font-size:16px}
 .fdl:hover{background:rgba(255,255,255,.22)}
+.fvid{display:block;width:260px;max-width:100%;max-height:320px;border-radius:4px;background:#000}
+.faud{display:block;width:250px;max-width:100%;height:40px}
+.fmrow{display:flex;align-items:center;gap:8px;padding:0 4px;min-width:0;max-width:260px}
+.fmrow .fname{flex:1;min-width:0}
+.fdl.sm{width:26px;height:26px;font-size:13px}
 .fprog{font:500 11.5px/1.2 var(--body);opacity:.85;padding:0 4px 2px;text-align:right}
 .att{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;margin-left:8px;padding:2px 4px 2px 2px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);font:500 12px/1.2 var(--body);color:var(--sub)}
 .att[hidden]{display:none}
@@ -4538,6 +4543,21 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const FILE_MAX = 8 * 1048576, GIF_MAX = 4 * 1048576, CHUNK = 48 * 1024, IMG_DIM = 2048;
   const lanePace = c => (/emqx/i.test(c._url || '') ? 230 : 70);
   const IMG_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+  const AV_TYPES = new Set(['video/mp4', 'video/webm', 'video/ogg', 'audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/flac', 'audio/aac', 'audio/webm']);
+  function sniffMedia(b) {
+    const str = (o, n) => String.fromCharCode(...b.subarray(o, o + n));
+    const head = str(0, Math.min(b.length, 160));
+    if (str(4, 4) === 'ftyp') return /^(M4A |M4B |M4P )$/.test(str(8, 4)) ? 'audio/mp4' : (str(8, 2) === 'qt' ? '' : 'video/mp4');
+    if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return /webm/.test(head) ? (/V_VP|V_AV1/.test(head) || !/A_OPUS|A_VORBIS/.test(head) ? 'video/webm' : 'audio/webm') : '';
+    if (str(0, 4) === 'OggS') return /theora/i.test(head) ? 'video/ogg' : 'audio/ogg';
+    if (str(0, 4) === 'fLaC') return 'audio/flac';
+    if (str(0, 4) === 'RIFF' && str(8, 4) === 'WAVE') return 'audio/wav';
+    if (str(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return 'audio/mpeg';
+    if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'audio/aac';
+    return '';
+  }
+  const canPlay = mt => { try { return !!document.createElement(mt.startsWith('audio/') ? 'audio' : 'video').canPlayType(mt); } catch (e) { return false; } };
+  const mediaEls = new Map();
   const RISKY_EXT = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|hta|ps1|psm1|jar|apk|lnk|reg|dll|cpl|msc|appx|dmg|pkg|sh|run|bin|iso|html?|svg)$/i;
   const fileMem = new Map(), fileRx = new Map(), fileTx = new Map(), fileState = new Map(), fileEarly = new Map(), fileServe = new Map();
   let pendingFile = null, fileDbP = null;
@@ -4557,9 +4577,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (!Number.isInteger(cs) || cs < 16384 || cs > 65536) return undefined;
     if (typeof fi.id !== 'string' || !/^[a-z0-9]{12}$/.test(fi.id) || !sz || fi.n !== Math.ceil(sz / cs) || fi.n > 512 || typeof fi.hs !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(fi.hs)) return undefined;
     const img = fi.ty === 'img' && IMG_TYPES.has(fi.mt) && (fi.mt !== 'image/gif' || sz <= GIF_MAX);
+    const av = (fi.ty === 'video' || fi.ty === 'audio') && AV_TYPES.has(fi.mt) && fi.mt.startsWith(fi.ty + '/') ? fi.ty : '';
     const dim = x => (Number.isInteger(x) && x > 0 && x <= 20000 ? x : undefined);
-    const out = { id: fi.id, sz, n: fi.n, cs, ty: img ? 'img' : 'file', nm: cleanFileName(fi.nm, img), hs: fi.hs };
+    const out = { id: fi.id, sz, n: fi.n, cs, ty: img ? 'img' : av || 'file', nm: cleanFileName(fi.nm, img), hs: fi.hs };
     if (img) { out.mt = fi.mt; out.w = dim(fi.w); out.h = dim(fi.h); }
+    if (av) out.mt = fi.mt;
     if (typeof fi.sd === 'string' && /^[a-z0-9]{1,20}$/.test(fi.sd)) out.sd = fi.sd;
     return out;
   }
@@ -4603,6 +4625,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function dropRoomFiles(code) {
     fileMem.forEach(f => URL.revokeObjectURL(f.url));
+    mediaEls.forEach(el => { try { el.pause(); } catch (e) {} }); mediaEls.clear();
     fileRx.forEach(t => clearInterval(t.timer));
     fileMem.clear(); fileRx.clear(); fileEarly.clear(); fileState.clear(); rxWait.length = 0;
     pendingFile = null; paintAtt();
@@ -4625,7 +4648,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   function fileStatus(fi) {
     const tx = fileTx.get(fi.id), tr = fileRx.get(fi.id), st = fileState.get(fi.id);
     if (tx) return 'Küldés… ' + Math.floor(tx.done / tx.n * 100) + '%';
-    if (tr) return (fi.ty === 'img' ? 'Kép érkezik… ' : 'Fájl érkezik… ') + Math.floor(tr.got / tr.n * 100) + '%';
+    if (tr) return ({ img: 'Kép', video: 'Videó', audio: 'Hang' }[fi.ty] || 'Fájl') + ' érkezik… ' + Math.floor(tr.got / tr.n * 100) + '%';
     if (st === 'bad') return 'Sérült fájl';
     if (st === 'wait') return 'Sorban áll…';
     if (st === 'miss') return fi.ty === 'img' ? 'A kép már nem érhető el' : 'A fájl már nem érhető el';
@@ -4641,9 +4664,20 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const img = h('img', { class: 'fimg', alt: fi.nm, src: mem.url, decoding: 'async', draggable: 'false', style: ar });
         box.append(h('button', { type: 'button', class: 'fimgb', title: fi.nm + ' – megnyitás nagyban', 'aria-label': 'Kép megnyitása: ' + fi.nm, onclick: () => openLightbox(fi) }, img));
       } else box.append(h('div', { class: 'fwait', style: ar }, icon('image'), h('span', { class: 'fst', text: fileStatus(fi) })));
+    } else if ((fi.ty === 'video' || fi.ty === 'audio') && mem && canPlay(fi.mt) && !fileState.has('x' + fi.id)) {
+      let el = mediaEls.get(fi.id);
+      if (!el || el._src !== mem.url) {
+        el = h(fi.ty, { class: fi.ty === 'video' ? 'fvid' : 'faud', controls: '', preload: 'metadata', playsinline: '', src: mem.url });
+        el._src = mem.url;
+        el.addEventListener('error', () => { fileState.set('x' + fi.id, 1); mediaEls.delete(fi.id); refreshFile(fi.id); });
+        mediaEls.set(fi.id, el);
+        if (mediaEls.size > 40) { const k = mediaEls.keys().next().value; mediaEls.delete(k); }
+      }
+      box.append(el, h('div', { class: 'fmrow' }, h('span', { class: 'fname', title: fi.nm, text: fi.nm }), h('span', { class: 'fsize', text: fmtSize(fi.sz) }),
+        h('a', { class: 'fdl sm', href: mem.url, download: fi.nm, title: 'Letöltés', 'aria-label': 'Letöltés: ' + fi.nm }, icon('download'))));
     } else {
       const risky = RISKY_EXT.test(fi.nm);
-      box.append(h('div', { class: 'fcard' }, icon('file-down'),
+      box.append(h('div', { class: 'fcard' }, icon(fi.ty === 'video' || fi.ty === 'audio' ? 'play-circle' : 'file-down'),
         h('div', { class: 'fmeta' }, h('div', { class: 'fname', title: fi.nm, text: fi.nm }),
           h('div', { class: 'fsize' }, fmtSize(fi.sz), mem ? null : ' · ', mem ? null : h('span', { class: 'fst', text: fileStatus(fi) })),
           risky ? h('div', { class: 'frisk', text: 'Futtatható fájl – csak akkor nyisd meg, ha megbízol a küldőben.' }) : null),
@@ -4736,7 +4770,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const hs = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', all)));
     let type = 'application/octet-stream';
     if (tr.ty === 'img') type = sniff(all.subarray(0, 16));
-    if (hs !== tr.hs || (tr.ty === 'img' && type !== tr.mt)) { fileState.set(tr.id, 'bad'); refreshFile(tr.id); return; }
+    else if (tr.ty === 'video' || tr.ty === 'audio') type = sniffMedia(all.subarray(0, 160));
+    if (hs !== tr.hs || (tr.ty !== 'file' && type !== tr.mt)) { fileState.set(tr.id, 'bad'); refreshFile(tr.id); return; }
     const blob = new Blob([all], { type });
     memFile(tr.id, blob);
     dbOp('readwrite', st => st.put({ id: tr.id, room, blob, sz: tr.sz, ts: Date.now() })).then(() => dbPrune());
@@ -4828,6 +4863,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       } catch (e) { if (/túl nagy/.test(e.message)) throw e; }
     }
     if (f.size > FILE_MAX) throw new Error('Legfeljebb 8 MB-os fájlt küldhetsz.');
+    const amt = sniffMedia(new Uint8Array(await f.slice(0, 160).arrayBuffer()));
+    if (amt && canPlay(amt)) return { blob: f, nm: cleanFileName(f.name, false), ty: amt.split('/')[0], mt: amt };
     return { blob: f, nm: cleanFileName(f.name, false), ty: 'file' };
   }
   async function stageFiles(list) {
@@ -4843,7 +4880,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (attBox._url) { URL.revokeObjectURL(attBox._url); attBox._url = null; }
     if (!pendingFile) { attBox.hidden = true; attBox.replaceChildren(); return; }
     const pf = pendingFile;
-    let thumb = icon('file-down');
+    let thumb = icon(pf.ty === 'video' || pf.ty === 'audio' ? 'play-circle' : 'file-down');
     if (pf.ty === 'img') { attBox._url = URL.createObjectURL(pf.blob); thumb = h('img', { class: 'attimg', alt: '', src: attBox._url }); }
     attBox.replaceChildren(thumb, h('span', { class: 'attname', title: pf.nm, text: pf.nm }), h('span', { class: 'attsize', text: fmtSize(pf.blob.size) }),
       btn('x attx', 'x-lg', '', { title: 'Mégse', 'aria-label': 'Csatolmány elvetése', onclick: () => { pendingFile = null; paintAtt(); } }));
@@ -4858,12 +4895,13 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const hs = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
     const fi = { id, nm: pf.nm, sz: bytes.length, n, cs: CHUNK, ty: pf.ty, hs, sd: sid };
     if (pf.ty === 'img') { fi.mt = pf.mt; if (pf.w) fi.w = pf.w; if (pf.h) fi.h = pf.h; }
-    const blob = new Blob([bytes], { type: pf.ty === 'img' ? pf.mt : 'application/octet-stream' });
+    if (pf.ty === 'video' || pf.ty === 'audio') fi.mt = pf.mt;
+    const blob = new Blob([bytes], { type: pf.ty === 'file' ? 'application/octet-stream' : pf.mt });
     memFile(id, blob);
     await dbOp('readwrite', st => st.put({ id, room, blob, sz: bytes.length, ts: Date.now() }));
     dbPrune();
     const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi,
-      m: (pf.ty === 'img' ? '🖼️ Kép: ' : '📎 Fájl: ') + pf.nm, fi, v: vidId(roomV) || undefined };
+      m: ({ img: '🖼️ Kép: ', video: '🎬 Videó: ', audio: '🎵 Hang: ' }[pf.ty] || '📎 Fájl: ') + pf.nm, fi, v: vidId(roomV) || undefined };
     const rec = addChat(msg, true);
     publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
     clearTimeout(histPubTimer);
