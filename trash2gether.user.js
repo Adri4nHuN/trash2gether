@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.43
+// @version      1.44
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -19,6 +19,7 @@
 (function () {
   'use strict';
   const de = document.documentElement;
+  if (window.self !== window.top || /^\/embed\//.test(location.pathname)) return;
   if (de.hasAttribute('data-trash2gether')) return;
   {
     const probe = new Event('ui-probe-7f3', { cancelable: true });
@@ -27,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.43';
+  const SCRIPT_VERSION = '1.44';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2497,6 +2498,25 @@ a.qb{text-decoration:none}
 .fget:hover{background:rgba(0,0,0,.4);color:var(--tx)}
 button.fdl{border:0;cursor:pointer}
 .attb:disabled{opacity:.35;cursor:not-allowed}
+.embeds{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-width:100%}
+.emb{width:270px;max-width:100%;border:1px solid var(--bd);border-left:3px solid var(--nav);border-radius:6px;background:var(--s1);overflow:hidden}
+.emb.yt{border-left-color:#e33}
+.embthumb{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:0;background:#000;cursor:pointer;overflow:hidden}
+.embimg{display:block;width:100%;height:100%;object-fit:cover}
+.embimg.a18{filter:blur(10px)}
+.embplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;transition:background-color .15s}
+.emb.yt .embplay{background:rgba(220,30,30,.9)}
+.embthumb:hover .embplay{background:var(--nav)}
+.emb.yt .embthumb:hover .embplay{background:#f00}
+.embframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#000}
+.embinfo{padding:6px 8px 7px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.embt{font:600 13.5px/1.3 var(--body);color:var(--tx);text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.embt:hover{text-decoration:underline}
+.embm{font:400 12px/1.3 var(--body);color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.embbtns{display:flex;gap:6px;margin-top:4px}
+.embb{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:4px;background:var(--nav2);color:#fff;font:600 12px/1.2 var(--body)}
+.embb:hover{background:var(--nav)}
+.msg.me .embeds{align-items:flex-end}
 .fprog{font:500 11.5px/1.2 var(--body);opacity:.85;padding:0 4px 2px;text-align:right}
 .att{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;margin-left:8px;padding:2px 4px 2px 2px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);font:500 12px/1.2 var(--body);color:var(--sub)}
 .att[hidden]{display:none}
@@ -4152,7 +4172,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         me ? null : h('b', { title: clean(r.n), text: clean(r.n) }),
         h('span', { text: tm })),
       r.fi ? h('div', { class: 'bubble fbub', title: tm }, fileBox(r))
-        : h('div', { class: 'bubble' + (onlySmileys(text) ? ' smiley' : ''), title: tm }, richParts(text, r.v, !r.mf)));
+        : h('div', { class: 'bubble' + (onlySmileys(text) ? ' smiley' : ''), title: tm }, richParts(text, r.v, !r.mf)),
+      r.fi ? null : embedsOf(r));
   }
 
   const LOG_MAX = 150, HIST_MAX = 100;
@@ -4271,8 +4292,18 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (cats.length >= 4) break;
     }
     const a18 = !!(d.querySelector('.video-container.BLURTHIS') || [...d.querySelectorAll('script:not([src])')].some(x => /elmúlt 18 éves/.test(x.textContent)));
-    return { ok: 1, a18, cats, u: up ? clean(up.textContent.trim(), 40) : '', views: vm ? +vm[1].replace(/\D/g, '') : null, age: am ? am[1].replace(/\s+/g, ' ') : '',
+    const og = d.querySelector('meta[property="og:title"]');
+    const dm = [...d.querySelectorAll('script:not([src])')].map(x => /video_duration\s*=\s*"([\d.]+)"/.exec(x.textContent)).find(Boolean);
+    const out = { ok: 1, a18, cats, u: up ? clean(up.textContent.trim(), 40) : '', views: vm ? +vm[1].replace(/\D/g, '') : null, age: am ? am[1].replace(/\s+/g, ' ') : '',
       lk: num('[id^="likes_video_"]'), dl: num('[id^="dislikes_video_"]') };
+    const t = og && og.content ? clean(og.content.replace(/\s+/g, ' ').trim(), TITLE_MAX) : '';
+    if (t) out.t = t;
+    if (dm && okTime(+dm[1]) && +dm[1] > 0) out.d = Math.round(+dm[1]);
+    const so = d.querySelector('video source[src], video[src]');
+    let sp = '';
+    try { sp = so ? new URL(so.getAttribute('src'), location.origin) : ''; } catch (e) {}
+    if (sp && sp.origin === location.origin && /^\/media\/videos\/[a-z0-9]{1,10}\/\d{1,10}(?:_[A-Za-z0-9]{1,8})?\.mp4$/.test(sp.pathname)) out.src = sp.pathname;
+    return out;
   }
   const viFail = new Map();
   const viDone = id => !!(vinfo[id] && vinfo[id].ok && vinfo[id].a18 !== undefined);
@@ -4310,6 +4341,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (viLeft <= 0) { viWait.forEach(id => viPending.delete(id)); viWait.length = 0; }
   }
   function refreshCards(id) {
+    paintEmbeds(id);
     const keep = stick;
     msgsEl.querySelectorAll('.svid[data-vid="' + id + '"]').forEach(n => { const r = cardRec.get(n); if (r) n.replaceWith(sysNode(r)); });
     if (keep) msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -5029,6 +5061,108 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     histPubTimer = setTimeout(publishHistory, 2500);
     if (afterHeader) afterHeader();
     if (!od) await queueChunks(id, bytes, null, true);
+  }
+  const parseStart = v => {
+    v = String(v || '');
+    let x = 0;
+    if (/^\d{1,6}$/.test(v)) x = +v;
+    else { const m = /^(?:(\d{1,2})h)?(?:(\d{1,3})m)?(?:(\d{1,5})s?)?$/i.exec(v); if (m && v) x = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); }
+    return x > 0 && x < 86400 ? x : 0;
+  };
+  function embedOf(href) {
+    let u = null;
+    try { u = new URL(href); } catch (e) { return null; }
+    const host = u.hostname.toLowerCase();
+    if (/^(www\.)?trashcity\.net$/.test(host)) {
+      const m = /^\/video\/(\d{1,10})(?:\/|$)/.exec(u.pathname);
+      return m ? { k: 'tc', id: m[1], p: videoPath(decodeURIComponent(u.pathname)) || '/video/' + m[1], s: parseStart(u.searchParams.get('t')) } : null;
+    }
+    let id = null;
+    if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+    else if (/^(www\.|m\.|music\.)?youtube(-nocookie)?\.com$/.test(host)) {
+      if (u.pathname === '/watch') id = u.searchParams.get('v');
+      else { const m = /^\/(?:shorts|embed|live|v)\/([^/?#]+)/.exec(u.pathname); if (m) id = m[1]; }
+    }
+    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? { k: 'yt', id, s: parseStart(u.searchParams.get('t') || u.searchParams.get('start')) } : null;
+  }
+  const embedEls = new Map(), ytInfo = new Map();
+  function embedsOf(r) {
+    const units = richUnits(String(r.mf || r.m || ''), r.mf ? SHOW_OPT : SHOW_PLAIN);
+    const seen = new Set(), list = [];
+    for (const l of findLinks(units)) {
+      const e = embedOf(l.href);
+      if (!e || seen.has(e.k + e.id)) continue;
+      seen.add(e.k + e.id); list.push(e);
+      if (list.length >= 2) break;
+    }
+    if (!list.length) return null;
+    return h('div', { class: 'embeds' }, list.map(e => embedCard(e, (r.c || '') + '/' + r.id)));
+  }
+  function ytTitle(id) {
+    const c = ytInfo.get(id);
+    if (c) return c;
+    const p = fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), { credentials: 'omit', referrerPolicy: 'no-referrer' })
+      .then(x => (x.ok ? x.json() : null)).then(j => (j && typeof j.title === 'string' ? { t: clean(j.title, TITLE_MAX), a: clean(String(j.author_name || ''), 60) } : null)).catch(() => null);
+    ytInfo.set(id, p);
+    if (ytInfo.size > 100) ytInfo.delete(ytInfo.keys().next().value);
+    return p;
+  }
+  function tcMeta(id) {
+    const i = vinfo[id];
+    if (!i) return 'Trash City';
+    return ['Trash City', i.d > 0 ? fmtTime(i.d) : '', i.views != null ? i.views.toLocaleString('hu-HU') + ' megtekintés' : '', i.u || ''].filter(Boolean).join(' · ');
+  }
+  function paintEmbeds(id) {
+    msgsEl.querySelectorAll('.emb.tc[data-vid="' + id + '"]').forEach(card => {
+      const i = vinfo[id] || {};
+      const t = card.querySelector('.embt'), m = card.querySelector('.embm'), im = card.querySelector('.embimg');
+      if (t && i.t) t.textContent = i.t;
+      if (m) m.textContent = tcMeta(id);
+      if (im) im.classList.toggle('a18', !!i.a18);
+    });
+  }
+  function playEmbed(card, e) {
+    const slot = card.querySelector('.embthumb');
+    if (!slot) return;
+    let fr;
+    if (e.k === 'yt') {
+      fr = h('iframe', { class: 'embframe', src: 'https://www.youtube-nocookie.com/embed/' + e.id + '?autoplay=1&rel=0' + (e.s ? '&start=' + e.s : ''), title: card.querySelector('.embt').textContent,
+        allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: '', referrerpolicy: 'strict-origin-when-cross-origin' });
+    } else {
+      const i = vinfo[e.id] || {};
+      if (i.a18) { window.open(location.origin + e.p + (e.s ? '?t=' + e.s : ''), '_blank', 'noopener'); return; }
+      fr = h('video', { class: 'embframe', controls: '', autoplay: '', playsinline: '', preload: 'metadata', poster: location.origin + '/media/videos/tmb/' + e.id + '/default.jpg',
+        src: location.origin + (i.src || '/media/videos/h264/' + e.id + '_HD.mp4') + (e.s ? '#t=' + e.s : '') });
+    }
+    slot.replaceWith(fr);
+    card.classList.add('on');
+  }
+  function embedCard(e, key) {
+    key += ':' + e.k + e.id;
+    const old = embedEls.get(key);
+    if (old && old.classList.contains('on')) return old;
+    const isTc = e.k === 'tc';
+    const href = isTc ? location.origin + e.p + (e.s ? '?t=' + e.s : '') : 'https://www.youtube.com/watch?v=' + e.id + (e.s ? '&t=' + e.s + 's' : '');
+    const vi = isTc ? vinfo[e.id] || {} : {};
+    if (isTc && !(vinfo[e.id] && vinfo[e.id].t) && !viPending.has(e.id)) { if (vinfo[e.id] && vinfo[e.id].ok && !vinfo[e.id].t) delete vinfo[e.id].a18; wantVideoInfo(e.id, true); }
+    const img = h('img', { class: 'embimg' + (vi.a18 ? ' a18' : ''), alt: '', decoding: 'async', loading: 'lazy',
+      referrerpolicy: isTc ? 'same-origin' : 'no-referrer', src: isTc ? location.origin + '/media/videos/tmb/' + e.id + '/default.jpg' : 'https://i.ytimg.com/vi/' + e.id + '/hqdefault.jpg' });
+    img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+    const title = h('a', { class: 'embt', href, target: '_blank', rel: 'noopener noreferrer', title: 'Megnyitás új lapon', text: isTc ? vi.t || 'Trash City videó' : 'YouTube videó' });
+    const meta = h('div', { class: 'embm', text: isTc ? tcMeta(e.id) : 'YouTube' + (e.s ? ' · ' + fmtTime(e.s) + '-től' : '') });
+    const card = h('div', { class: 'emb ' + e.k, 'data-vid': isTc ? e.id : null },
+      h('button', { type: 'button', class: 'embthumb', title: 'Lejátszás itt', 'aria-label': 'Lejátszás itt' }, img, h('span', { class: 'embplay' }, icon('play-fill'))),
+      h('div', { class: 'embinfo' }, title, meta,
+        isTc && room ? h('div', { class: 'embbtns' }, btn('embb', 'plus-lg', 'Listához', { title: 'A szoba listájához adás', onclick: () => {
+          const i = vinfo[e.id] || {};
+          suggest({ id: e.id, p: e.p, t: i.t || 'Videó', d: i.d || 0, s: e.s || undefined, a18: i.a18 ? 1 : undefined });
+        } })) : null));
+    if (!isTc) card.removeAttribute('data-vid');
+    card.querySelector('.embthumb').addEventListener('click', () => playEmbed(card, e));
+    if (!isTc) ytTitle(e.id).then(x => { if (x && x.t) { title.textContent = x.t; meta.textContent = 'YouTube' + (x.a ? ' · ' + x.a : '') + (e.s ? ' · ' + fmtTime(e.s) + '-től' : ''); } });
+    embedEls.set(key, card);
+    if (embedEls.size > 60) embedEls.delete(embedEls.keys().next().value);
+    return card;
   }
   let lbox = null;
   function closeLightbox() { if (lbox) { lbox.remove(); lbox = null; } }
