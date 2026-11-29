@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.41
+// @version      1.42
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.41';
+  const SCRIPT_VERSION = '1.42';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -4624,7 +4624,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     }, dropRoom ? 0 : 1500);
   }
   function dropRoomFiles(code) {
-    fileMem.forEach(f => URL.revokeObjectURL(f.url));
+    fileMem.forEach(f => { URL.revokeObjectURL(f.url); if (f.avUrl && f.avUrl !== f.url) URL.revokeObjectURL(f.avUrl); });
     mediaEls.forEach(el => { try { el.pause(); } catch (e) {} }); mediaEls.clear();
     fileRx.forEach(t => clearInterval(t.timer));
     fileMem.clear(); fileRx.clear(); fileEarly.clear(); fileState.clear(); rxWait.length = 0;
@@ -4636,7 +4636,14 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (old) return old;
     const f = { blob, url: URL.createObjectURL(blob) };
     fileMem.set(id, f);
-    if (fileMem.size > 80) { const [k, v] = fileMem.entries().next().value; URL.revokeObjectURL(v.url); fileMem.delete(k); }
+    if (fileMem.size > 80) { const [k, v] = fileMem.entries().next().value; URL.revokeObjectURL(v.url); if (v.avUrl) URL.revokeObjectURL(v.avUrl); fileMem.delete(k); }
+    blob.slice(0, 160).arrayBuffer().then(ab => {
+      const mt = sniffMedia(new Uint8Array(ab));
+      if (!mt || !canPlay(mt) || fileMem.get(id) !== f) return;
+      f.av = mt;
+      f.avUrl = blob.type === mt ? f.url : URL.createObjectURL(blob.slice(0, blob.size, mt));
+      refreshFile(id);
+    }).catch(() => {});
     return f;
   }
   const recOfFile = id => chatLog.find(x => x.fi && x.fi.id === id);
@@ -4664,11 +4671,12 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const img = h('img', { class: 'fimg', alt: fi.nm, src: mem.url, decoding: 'async', draggable: 'false', style: ar });
         box.append(h('button', { type: 'button', class: 'fimgb', title: fi.nm + ' – megnyitás nagyban', 'aria-label': 'Kép megnyitása: ' + fi.nm, onclick: () => openLightbox(fi) }, img));
       } else box.append(h('div', { class: 'fwait', style: ar }, icon('image'), h('span', { class: 'fst', text: fileStatus(fi) })));
-    } else if ((fi.ty === 'video' || fi.ty === 'audio') && mem && canPlay(fi.mt) && !fileState.has('x' + fi.id)) {
+    } else if (mem && mem.av && !fileState.has('x' + fi.id)) {
+      const tag = mem.av.startsWith('audio/') ? 'audio' : 'video', src = mem.avUrl || mem.url;
       let el = mediaEls.get(fi.id);
-      if (!el || el._src !== mem.url) {
-        el = h(fi.ty, { class: fi.ty === 'video' ? 'fvid' : 'faud', controls: '', preload: 'metadata', playsinline: '', src: mem.url });
-        el._src = mem.url;
+      if (!el || el._src !== src) {
+        el = h(tag, { class: tag === 'video' ? 'fvid' : 'faud', controls: '', preload: 'metadata', playsinline: '', src });
+        el._src = src;
         el.addEventListener('error', () => { fileState.set('x' + fi.id, 1); mediaEls.delete(fi.id); refreshFile(fi.id); });
         mediaEls.set(fi.id, el);
         if (mediaEls.size > 40) { const k = mediaEls.keys().next().value; mediaEls.delete(k); }
