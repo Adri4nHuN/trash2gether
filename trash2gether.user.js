@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.38
+// @version      1.39
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.38';
+  const SCRIPT_VERSION = '1.39';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -3432,6 +3432,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); history(t === 'historyUndo'); return; }
       if (t === 'insertParagraph' || t === 'insertLineBreak') { e.preventDefault(); if (o.onEnter) o.onEnter(); return; }
       if (/^format/.test(t) || t === 'insertFromDrop' || t === 'deleteByDrag') { e.preventDefault(); return; }
+      if (o.onFiles && (t === 'insertFromPaste' || t === 'insertFromDrop') && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length && !e.dataTransfer.getData('text/plain').trim()) { e.preventDefault(); o.onFiles(e.dataTransfer.files); return; }
       if (t === 'insertText' || t === 'insertReplacementText' || t === 'insertFromPaste') {
         let txt = e.data;
         if (txt == null && e.dataTransfer) txt = e.dataTransfer.getData('text/plain');
@@ -3463,7 +3464,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     field.addEventListener('paste', e => {
       e.preventDefault();
       const fl = e.clipboardData && e.clipboardData.files;
-      if (o.onFiles && fl && fl.length) { o.onFiles(fl); return; }
+      const txt0 = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      if (o.onFiles && fl && fl.length && !txt0.trim()) { o.onFiles(fl); return; }
       const raw = (e.clipboardData && e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ');
       if (raw) insertText(raw);
     });
@@ -4505,20 +4507,30 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
 
   function sendChat() {
-    if (pendingFile && room) { const pf = pendingFile; pendingFile = null; paintAtt(); sendFile(pf).catch(() => showToast([icon('exclamation-circle'), h('span', { text: ' A fájlt nem sikerült elküldeni' })], 2500, '')); }
-    const us = richUnits(codesToSmileys(chatEd.value()), CHAT_OPT);
+    if (pendingFile && room) {
+      const pf = pendingFile, after = chatEd.value();
+      pendingFile = null; paintAtt();
+      if (after.trim()) chatEd.set('');
+      sendFile(pf, () => { if (after.trim() && !sendChatText(after) && !chatEd.value().trim()) chatEd.set(after); })
+        .catch(() => showToast([icon('exclamation-circle'), h('span', { text: ' A fájlt nem sikerült elküldeni' })], 2500, ''));
+      return;
+    }
+    if (sendChatText(chatEd.value())) chatEd.set('');
+  }
+  function sendChatText(val) {
+    const us = richUnits(codesToSmileys(val), CHAT_OPT);
     const text = noteString(us, true).slice(0, MSG_MAX), fmt = us.some(u => u.f & 7) ? fmtUpTo(us, 7) : undefined, fmt2 = us.some(u => u.f & 8) ? noteString(us) : undefined;
-    if (!text || !room) return;
+    if (!text || !room) return false;
     const now = Date.now();
     sendTimes = sendTimes.filter(t => now - t < 4000);
-    if (sendTimes.length >= 5) { shake(); return; }
+    if (sendTimes.length >= 5) { shake(); return false; }
     sendTimes.push(now);
     const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi, m: text, mf: fmt, mf2: fmt2, v: vidId(roomV) || undefined };
     const rec = addChat(msg, true);
     publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
     clearTimeout(histPubTimer);
     histPubTimer = setTimeout(publishHistory, 2500);
-    chatEd.set('');
+    return true;
   }
 
   let sendTimes = [], histPubTimer = null;
@@ -4540,10 +4552,12 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   function cleanFi(fi) {
     if (!fi || typeof fi !== 'object' || Array.isArray(fi)) return undefined;
     const sz = Number.isInteger(fi.sz) && fi.sz > 0 && fi.sz <= FILE_MAX ? fi.sz : 0;
-    if (typeof fi.id !== 'string' || !/^[a-z0-9]{12}$/.test(fi.id) || !sz || fi.n !== Math.ceil(sz / CHUNK) || typeof fi.hs !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(fi.hs)) return undefined;
+    const cs = fi.cs === undefined ? CHUNK : fi.cs;
+    if (!Number.isInteger(cs) || cs < 16384 || cs > 65536) return undefined;
+    if (typeof fi.id !== 'string' || !/^[a-z0-9]{12}$/.test(fi.id) || !sz || fi.n !== Math.ceil(sz / cs) || fi.n > 512 || typeof fi.hs !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(fi.hs)) return undefined;
     const img = fi.ty === 'img' && IMG_TYPES.has(fi.mt) && (fi.mt !== 'image/gif' || sz <= GIF_MAX);
     const dim = x => (Number.isInteger(x) && x > 0 && x <= 20000 ? x : undefined);
-    const out = { id: fi.id, sz, n: fi.n, ty: img ? 'img' : 'file', nm: cleanFileName(fi.nm, img), hs: fi.hs };
+    const out = { id: fi.id, sz, n: fi.n, cs, ty: img ? 'img' : 'file', nm: cleanFileName(fi.nm, img), hs: fi.hs };
     if (img) { out.mt = fi.mt; out.w = dim(fi.w); out.h = dim(fi.h); }
     if (typeof fi.sd === 'string' && /^[a-z0-9]{1,20}$/.test(fi.sd)) out.sd = fi.sd;
     return out;
@@ -4588,7 +4602,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function dropRoomFiles(code) {
     fileMem.forEach(f => URL.revokeObjectURL(f.url));
-    fileMem.clear(); fileRx.clear(); fileEarly.clear(); fileState.clear();
+    fileRx.forEach(t => clearInterval(t.timer));
+    fileMem.clear(); fileRx.clear(); fileEarly.clear(); fileState.clear(); rxWait.length = 0;
     pendingFile = null; paintAtt();
     dbPrune(code);
   }
@@ -4611,6 +4626,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (tx) return 'Küldés… ' + Math.floor(tx.done / tx.n * 100) + '%';
     if (tr) return (fi.ty === 'img' ? 'Kép érkezik… ' : 'Fájl érkezik… ') + Math.floor(tr.got / tr.n * 100) + '%';
     if (st === 'bad') return 'Sérült fájl';
+    if (st === 'wait') return 'Sorban áll…';
     if (st === 'miss') return fi.ty === 'img' ? 'A kép már nem érhető el' : 'A fájl már nem érhető el';
     return 'Betöltés…';
   }
@@ -4646,14 +4662,33 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (fileMem.has(fi.id) || fileRx.has(fi.id)) return;
     const got = await dbOp('readonly', st => st.get(fi.id));
     if (got && got.blob) { memFile(fi.id, got.blob); fileState.delete(fi.id); refreshFile(fi.id); return; }
-    if (r.c === cid || !r.c) { fileState.set(fi.id, 'miss'); refreshFile(fi.id); return; }
+    if (r.c === cid || !r.c) {
+      await sleep(1500);
+      const again = await dbOp('readonly', st => st.get(fi.id));
+      if (again && again.blob) { memFile(fi.id, again.blob); fileState.delete(fi.id); }
+      else fileState.set(fi.id, 'miss');
+      refreshFile(fi.id); return;
+    }
     startRx(fi, r.c, Date.now() - r.ts < 20000);
+  }
+  const rxWait = [];
+  function nextRx() {
+    for (let k = 0; k < rxWait.length; k++) {
+      const w = rxWait[k];
+      if (fileMem.has(w.fi.id) || fileRx.has(w.fi.id) || !room) { rxWait.splice(k--, 1); continue; }
+      if (fileRx.size >= 4 || [...fileRx.values()].filter(t => t.owner === w.owner).length >= 2) continue;
+      rxWait.splice(k--, 1);
+      startRx(w.fi, w.owner, w.live && Date.now() - w.at < 20000);
+    }
   }
   function startRx(fi, owner, live) {
     if (fileMem.has(fi.id) || fileRx.has(fi.id)) return;
     const mine = [...fileRx.values()].filter(t => t.owner === owner).length;
-    if (fileRx.size >= 6 || mine >= 3) { fileState.set(fi.id, 'miss'); refreshFile(fi.id); return; }
-    const tr = { id: fi.id, owner, n: fi.n, sz: fi.sz, hs: fi.hs, ty: fi.ty, mt: fi.mt, parts: new Array(fi.n), got: 0, at: Date.now(), tries: 0 };
+    if (fileRx.size >= 4 || mine >= 2) {
+      if (!rxWait.some(w => w.fi.id === fi.id) && rxWait.length < 60) rxWait.push({ fi, owner, live, at: Date.now() });
+      fileState.set(fi.id, 'wait'); refreshFile(fi.id); return;
+    }
+    const tr = { id: fi.id, owner, n: fi.n, cs: fi.cs || CHUNK, sz: fi.sz, hs: fi.hs, ty: fi.ty, mt: fi.mt, parts: new Array(fi.n), got: 0, at: Date.now(), tries: 0 };
     fileRx.set(fi.id, tr);
     fileState.delete(fi.id);
     (fileEarly.get(fi.id) || []).forEach(c => addChunk(tr, c.s, c.i, c.d));
@@ -4663,7 +4698,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     tr.timer = setInterval(() => {
       if (!fileRx.has(tr.id)) { clearInterval(tr.timer); return; }
       if (Date.now() - tr.at < 5000) return;
-      if (tr.tries >= 4 || !room) { clearInterval(tr.timer); fileRx.delete(tr.id); fileState.set(tr.id, 'miss'); refreshFile(tr.id); return; }
+      if (tr.tries >= 4 || !room) { clearInterval(tr.timer); fileRx.delete(tr.id); fileState.set(tr.id, 'miss'); refreshFile(tr.id); nextRx(); return; }
       askFile(tr);
     }, 2500);
   }
@@ -4674,7 +4709,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     publish('m', { id: sid, c: cid, k: 'freq', to: tr.owner, f: tr.id, miss: miss.length === tr.n ? undefined : miss });
   }
   function onChunk(m, s) {
-    if (m.k !== 'fc' || typeof m.f !== 'string' || !/^[a-z0-9]{12}$/.test(m.f) || !Number.isInteger(m.i) || typeof m.d !== 'string' || m.d.length > CHUNK * 4 / 3 + 8) return;
+    if (m.k !== 'fc' || typeof m.f !== 'string' || !/^[a-z0-9]{12}$/.test(m.f) || !Number.isInteger(m.i) || typeof m.d !== 'string' || m.d.length > 65536 * 4 / 3 + 8) return;
     const tr = fileRx.get(m.f);
     if (tr) { addChunk(tr, s, m.i, m.d); return; }
     if (fileMem.has(m.f)) return;
@@ -4686,15 +4721,16 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (s !== tr.owner || i < 0 || i >= tr.n || tr.parts[i]) return;
     let b = null;
     try { b = fromB64(d); } catch (e) { return; }
-    if (b.length !== (i < tr.n - 1 ? CHUNK : tr.sz - CHUNK * (tr.n - 1))) return;
+    if (b.length !== (i < tr.n - 1 ? tr.cs : tr.sz - tr.cs * (tr.n - 1))) return;
     tr.parts[i] = b; tr.got++; tr.at = Date.now();
     if (tr.got === tr.n) finishRx(tr).catch(() => {});
     else if (tr.got % 2 === 0) paintProgress(tr.id);
   }
   async function finishRx(tr) {
     fileRx.delete(tr.id); clearInterval(tr.timer);
+    setTimeout(nextRx, 0);
     const all = new Uint8Array(tr.sz);
-    tr.parts.forEach((p, i) => all.set(p, i * CHUNK));
+    tr.parts.forEach((p, i) => all.set(p, i * tr.cs));
     tr.parts = null;
     const hs = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', all)));
     let type = 'application/octet-stream';
@@ -4705,13 +4741,21 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     dbOp('readwrite', st => st.put({ id: tr.id, room, blob, sz: tr.sz, ts: Date.now() })).then(() => dbPrune());
     refreshFile(tr.id);
   }
+  let txChain = Promise.resolve(), txQueued = 0;
+  function queueChunks(id, bytes, only, own) {
+    if (!own && txQueued >= 4) return Promise.resolve();
+    txQueued++;
+    const p = txChain.then(() => pushChunks(id, bytes, only)).catch(() => {}).finally(() => { txQueued--; });
+    txChain = p;
+    return p;
+  }
   async function onFileReq(m, s) {
     if (m.to !== cid || typeof m.f !== 'string' || !/^[a-z0-9]{12}$/.test(m.f)) return;
     const r = recOfFile(m.f);
     if (!r || r.c !== cid) return;
     if (r.fi.sd && r.fi.sd !== sid && ownTabs.has(r.fi.sd)) return;
     const last = fileServe.get(m.f) || 0;
-    if (Date.now() - last < 8000 || fileTx.size >= 2) return;
+    if (Date.now() - last < 8000 || txQueued >= 3) return;
     fileServe.set(m.f, Date.now());
     let f = fileMem.get(m.f);
     if (!f) { const got = await dbOp('readonly', st => st.get(m.f)); if (got && got.blob) f = memFile(m.f, got.blob); }
@@ -4719,16 +4763,17 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const bytes = new Uint8Array(await f.blob.arrayBuffer());
     const n = Math.ceil(bytes.length / CHUNK);
     const only = Array.isArray(m.miss) ? [...new Set(m.miss.filter(i => Number.isInteger(i) && i >= 0 && i < n))].slice(0, 200) : null;
-    pushChunks(m.f, bytes, only && only.length ? only : null).catch(() => {});
+    queueChunks(m.f, bytes, only && only.length ? only : null);
   }
   async function pushChunks(id, bytes, only) {
     const n = Math.ceil(bytes.length / CHUNK), list = only || [...Array(n).keys()];
-    const st = { done: 0, n: list.length };
+    const st = { done: 0, n: list.length }, room0 = room;
+    if (!room0) return;
     fileTx.set(id, st);
     paintProgress(id);
     try {
       for (const i of list) {
-        if (!room) break;
+        if (room !== room0 || !client) break;
         await publish('f', { id: sid, c: cid, k: 'fc', f: id, i, d: toB64(bytes.subarray(i * CHUNK, Math.min(bytes.length, (i + 1) * CHUNK))) });
         st.done++;
         if (st.done % 2 === 0 || st.done === st.n) paintProgress(id);
@@ -4770,7 +4815,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   async function stageFiles(list) {
     const f = list && list[0];
     if (!f) return;
-    if (!room) { shake(); return; }
+    if (!room) { showToast([icon('exclamation-circle'), h('span', { text: ' Képet vagy fájlt egy szobában tudsz küldeni' })], 2400, ''); return; }
     try { pendingFile = await prepFile(f); } catch (e) { showToast([icon('exclamation-circle'), h('span', { text: ' ' + (e.message || 'Ezt a fájlt nem lehet elküldeni.') })], 2600, ''); return; }
     paintAtt();
     chatEd.focus();
@@ -4787,24 +4832,26 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     attBox.hidden = false;
     attBox.title = 'Enterrel vagy a küldés gombbal elküldöd';
   }
-  async function sendFile(pf) {
-    if (!room) return;
+  async function sendFile(pf, afterHeader) {
+    if (!room) { if (afterHeader) afterHeader(); return; }
     const bytes = new Uint8Array(await pf.blob.arrayBuffer());
     if (!bytes.length || bytes.length > FILE_MAX) return;
     const id = rand(12), n = Math.ceil(bytes.length / CHUNK);
     const hs = toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
-    const fi = { id, nm: pf.nm, sz: bytes.length, n, ty: pf.ty, hs, sd: sid };
+    const fi = { id, nm: pf.nm, sz: bytes.length, n, cs: CHUNK, ty: pf.ty, hs, sd: sid };
     if (pf.ty === 'img') { fi.mt = pf.mt; if (pf.w) fi.w = pf.w; if (pf.h) fi.h = pf.h; }
     const blob = new Blob([bytes], { type: pf.ty === 'img' ? pf.mt : 'application/octet-stream' });
     memFile(id, blob);
-    dbOp('readwrite', st => st.put({ id, room, blob, sz: bytes.length, ts: Date.now() })).then(() => dbPrune());
+    await dbOp('readwrite', st => st.put({ id, room, blob, sz: bytes.length, ts: Date.now() }));
+    dbPrune();
     const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi,
       m: (pf.ty === 'img' ? '🖼️ Kép: ' : '📎 Fájl: ') + pf.nm, fi, v: vidId(roomV) || undefined };
     const rec = addChat(msg, true);
     publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
     clearTimeout(histPubTimer);
     histPubTimer = setTimeout(publishHistory, 2500);
-    await pushChunks(id, bytes, null);
+    if (afterHeader) afterHeader();
+    await queueChunks(id, bytes, null, true);
   }
   let lbox = null;
   function closeLightbox() { if (lbox) { lbox.remove(); lbox = null; } }
