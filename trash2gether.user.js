@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.37
+// @version      1.38
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.37';
+  const SCRIPT_VERSION = '1.38';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -4523,7 +4523,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   let sendTimes = [], histPubTimer = null;
 
-  const FILE_MAX = 8 * 1048576, GIF_MAX = 4 * 1048576, CHUNK = 48 * 1024, IMG_DIM = 2048, PACE_MS = 80;
+  const FILE_MAX = 8 * 1048576, GIF_MAX = 4 * 1048576, CHUNK = 48 * 1024, IMG_DIM = 2048, PACE_MS = 220;
   const IMG_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
   const RISKY_EXT = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|hta|ps1|psm1|jar|apk|lnk|reg|dll|cpl|msc|appx|dmg|pkg|sh|run|bin|iso|html?|svg)$/i;
   const fileMem = new Map(), fileRx = new Map(), fileTx = new Map(), fileState = new Map(), fileEarly = new Map(), fileServe = new Map();
