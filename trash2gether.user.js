@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.39
+// @version      1.40
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -27,7 +27,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.39';
+  const SCRIPT_VERSION = '1.40';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -521,7 +521,7 @@
     BROKERS.forEach((url, i) => {
       let c;
       try { c = mqtt.connect(url, Object.assign({}, optsOf(i), { reconnectPeriod: 0, queueQoSZero: false })); } catch (e) { return; }
-      c._wait = 0; c._i = i;
+      c._wait = 0; c._i = i; c._url = url;
       set.cs.push(c);
       c.on('connect', () => {
         c._wait = 0; c._closed = false;
@@ -4535,7 +4535,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   let sendTimes = [], histPubTimer = null;
 
-  const FILE_MAX = 8 * 1048576, GIF_MAX = 4 * 1048576, CHUNK = 48 * 1024, IMG_DIM = 2048, PACE_MS = 220;
+  const FILE_MAX = 8 * 1048576, GIF_MAX = 4 * 1048576, CHUNK = 48 * 1024, IMG_DIM = 2048;
+  const lanePace = c => (/emqx/i.test(c._url || '') ? 230 : 70);
   const IMG_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
   const RISKY_EXT = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|hta|ps1|psm1|jar|apk|lnk|reg|dll|cpl|msc|appx|dmg|pkg|sh|run|bin|iso|html?|svg)$/i;
   const fileMem = new Map(), fileRx = new Map(), fileTx = new Map(), fileState = new Map(), fileEarly = new Map(), fileServe = new Map();
@@ -4644,7 +4645,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const risky = RISKY_EXT.test(fi.nm);
       box.append(h('div', { class: 'fcard' }, icon('file-down'),
         h('div', { class: 'fmeta' }, h('div', { class: 'fname', title: fi.nm, text: fi.nm }),
-          h('div', { class: 'fsize', text: fmtSize(fi.sz) + (mem ? '' : ' · ' + fileStatus(fi)) }),
+          h('div', { class: 'fsize' }, fmtSize(fi.sz), mem ? null : ' · ', mem ? null : h('span', { class: 'fst', text: fileStatus(fi) })),
           risky ? h('div', { class: 'frisk', text: 'Futtatható fájl – csak akkor nyisd meg, ha megbízol a küldőben.' }) : null),
         mem ? h('a', { class: 'fdl', href: mem.url, download: fi.nm, title: 'Letöltés', 'aria-label': 'Letöltés: ' + fi.nm }, icon('download')) : null));
     }
@@ -4767,18 +4768,35 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   async function pushChunks(id, bytes, only) {
     const n = Math.ceil(bytes.length / CHUNK), list = only || [...Array(n).keys()];
-    const st = { done: 0, n: list.length }, room0 = room;
-    if (!room0) return;
+    const st = { done: 0, n: list.length }, room0 = room, key0 = roomKey, c0 = client;
+    if (!room0 || !key0 || !c0 || !c0.cs) return;
+    const topic = T('f'), made = new Array(list.length);
+    const make = k => made[k] || (made[k] = (async () => {
+      const i = list[k];
+      const w = await signText(signedBody('f', { id: sid, c: cid, k: 'fc', f: id, i, d: toB64(bytes.subarray(i * CHUNK, Math.min(bytes.length, (i + 1) * CHUNK))) }));
+      return seal(w, 'f', key0);
+    })());
+    const alive = () => room === room0 && client === c0 && roomKey === key0;
+    const lane = async c => {
+      const pace = lanePace(c);
+      for (let k = 0; k < list.length; k++) {
+        if (!alive() || !c.connected) return false;
+        const p = await make(k);
+        try { c.publish(topic, p, { retain: false }); } catch (e) { return false; }
+        if (k + 1 > st.done) { st.done = k + 1; if (st.done % 2 === 0 || st.done === st.n) paintProgress(id); }
+        await sleep(pace);
+      }
+      return true;
+    };
+    const cs = c0.cs.filter(c => c.connected);
+    if (!cs.length) return;
     fileTx.set(id, st);
     paintProgress(id);
     try {
-      for (const i of list) {
-        if (room !== room0 || !client) break;
-        await publish('f', { id: sid, c: cid, k: 'fc', f: id, i, d: toB64(bytes.subarray(i * CHUNK, Math.min(bytes.length, (i + 1) * CHUNK))) });
-        st.done++;
-        if (st.done % 2 === 0 || st.done === st.n) paintProgress(id);
-        await sleep(PACE_MS);
-      }
+      await new Promise(res => {
+        let left = cs.length;
+        cs.forEach(c => lane(c).then(ok => { if (ok || --left === 0) res(); }, () => { if (--left === 0) res(); }));
+      });
     } finally { fileTx.delete(id); refreshFile(id); }
   }
   async function prepFile(f) {
