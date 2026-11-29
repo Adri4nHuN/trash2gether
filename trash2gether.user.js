@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.44
+// @version      1.45
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.44';
+  const SCRIPT_VERSION = '1.45';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2509,6 +2509,10 @@ button.fdl{border:0;cursor:pointer}
 .embthumb:hover .embplay{background:var(--nav)}
 .emb.yt .embthumb:hover .embplay{background:#f00}
 .embframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#000}
+.embvwrap{position:relative}
+.embfail{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.8);color:#fff;font:500 12.5px/1.3 var(--body);text-align:center;padding:8px}
+.embfail a{color:#9fd0ff;font-weight:700}
+.embthumb.busy .embplay{animation:t2gspin 1s linear infinite}
 .embinfo{padding:6px 8px 7px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .embt{font:600 13.5px/1.3 var(--body);color:var(--tx);text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .embt:hover{text-decoration:underline}
@@ -3197,7 +3201,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const inputEl = h('div', { class: 'input', contenteditable: 'true', role: 'textbox', 'aria-label': 'Üzenet',
     'data-ph': 'Írj üzenetet…', enterkeyhint: 'send', spellcheck: 'true' });
   const shake = () => { inputEl.classList.remove('slow'); void inputEl.offsetWidth; inputEl.classList.add('slow'); };
-  const chatEd = richEditor(inputEl, { ...CHAT_OPT, onEnter: () => sendChat(), onErr: shake, onFiles: fl => stageFiles(fl) });
+  const readableUrls = t => t.replace(URL_RE, u => { try { const d = decodeURI(u); return d.length < u.length && !/[\s<>"'`]/.test(d) && !CHAT_CTRL.test(d) ? d : u; } catch (e) { return u; } });
+  const chatEd = richEditor(inputEl, { ...CHAT_OPT, onEnter: () => sendChat(), onErr: shake, onFiles: fl => stageFiles(fl), mapPaste: readableUrls });
   const epanel = h('div', { class: 'epanel' },
     h('div', { class: 'ehead' }, h('span', { text: 'Smiley-k' }),
       btn('x', 'x-lg', '', { 'aria-label': 'Smiley-k bezárása', onclick: () => toggleEmoji(false) })),
@@ -3271,7 +3276,15 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         let i = 0;
         for (const l of links) {
           if (l.a > i) out.push(...plainRuns(units.slice(i, l.a)));
-          out.push(h('a', { class: 'lnk', href: l.href, target: '_blank', rel: 'noopener noreferrer nofollow', referrerpolicy: 'no-referrer', title: l.href }, ...plainRuns(units.slice(l.a, l.b))));
+          const seg = units.slice(l.a, l.b), f0 = seg[0] && seg[0].f;
+          let kids = plainRuns(seg);
+          if (seg.every(u => !u.s && u.f === f0)) {
+            let txt = seg.map(u => u.c).join('');
+            try { txt = decodeURI(txt); } catch (e) {}
+            txt = chatClean(txt, 400);
+            kids = [f0 ? h('span', { class: fmtClass(f0), text: txt }) : document.createTextNode(txt)];
+          }
+          out.push(h('a', { class: 'lnk', href: l.href, target: '_blank', rel: 'noopener noreferrer nofollow', referrerpolicy: 'no-referrer', title: l.href }, ...kids));
           i = l.b;
         }
         if (i < units.length) out.push(...plainRuns(units.slice(i)));
@@ -3525,7 +3538,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const fl = e.clipboardData && e.clipboardData.files;
       const txt0 = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
       if (o.onFiles && fl && fl.length && !txt0.trim()) { o.onFiles(fl); return; }
-      const raw = (e.clipboardData && e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ');
+      let raw = (e.clipboardData && e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ');
+      if (raw && o.mapPaste) raw = o.mapPaste(raw);
       if (raw) insertText(raw);
     });
     field.addEventListener('drop', e => e.preventDefault());
@@ -4306,7 +4320,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     return out;
   }
   const viFail = new Map();
-  const viDone = id => !!(vinfo[id] && vinfo[id].ok && vinfo[id].a18 !== undefined);
+  const viDone = id => !!(vinfo[id] && vinfo[id].ok && vinfo[id].a18 !== undefined && (vinfo[id].t || vinfo[id].tq));
   function wantVideoInfo(id, low) {
     if (!/^\d{1,10}$/.test(id || '') || viDone(id) || viPending.has(id)) return;
     if (id === vidId(VPATH) && document.body && !(vinfo[id] && vinfo[id].ok)) {
@@ -4333,6 +4347,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
             const h2 = await get('same-origin').catch(() => null);
             if (h2) r = Object.assign(parseVideoPage(h2), { a18: r.a18 });
           }
+          r.tq = 1;
           viFail.delete(id); viSet(id, r);
         })
         .catch(() => { const f = viFail.get(id) || { n: 0 }; viFail.set(id, { n: f.n + 1, at: Date.now() }); })
@@ -5129,13 +5144,52 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       fr = h('iframe', { class: 'embframe', src: 'https://www.youtube-nocookie.com/embed/' + e.id + '?autoplay=1&rel=0' + (e.s ? '&start=' + e.s : ''), title: card.querySelector('.embt').textContent,
         allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: '', referrerpolicy: 'strict-origin-when-cross-origin' });
     } else {
+      if (!viDone(e.id) && !card._waited) {
+        card._waited = true;
+        slot.classList.add('busy');
+        wantVideoInfo(e.id);
+        let n = 0;
+        const iv = setInterval(() => { if (viDone(e.id) || ++n > 12 || !card.isConnected) { clearInterval(iv); slot.classList.remove('busy'); if (card.isConnected) playEmbed(card, e); } }, 250);
+        return;
+      }
       const i = vinfo[e.id] || {};
       if (i.a18) { window.open(location.origin + e.p + (e.s ? '?t=' + e.s : ''), '_blank', 'noopener'); return; }
-      fr = h('video', { class: 'embframe', controls: '', autoplay: '', playsinline: '', preload: 'metadata', poster: location.origin + '/media/videos/tmb/' + e.id + '/default.jpg',
-        src: location.origin + (i.src || '/media/videos/h264/' + e.id + '_HD.mp4') + (e.s ? '#t=' + e.s : '') });
+      fr = tcPlayer(e, i);
     }
     slot.replaceWith(fr);
     card.classList.add('on');
+  }
+  function tcPlayer(e, i) {
+    const url = location.origin + (i.src || '/media/videos/h264/' + e.id + '_HD.mp4');
+    const v = h('video', { class: 'embframe', controls: '', playsinline: '', preload: 'auto', poster: location.origin + '/media/videos/tmb/' + e.id + '/default.jpg' });
+    const wrap = h('div', { class: 'embvwrap' }, v);
+    let want = e.s || 0, tries = 0, lastT = -1, stuck = 0;
+    const go = () => {
+      if (want && v.duration && want < v.duration - 1) { try { v.currentTime = want; } catch (err) {} }
+      want = 0;
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    };
+    const load = at => { want = at; v.addEventListener('loadedmetadata', go, { once: true }); v.src = url; v.load(); };
+    const fail = () => {
+      clearInterval(iv);
+      if (wrap.querySelector('.embfail')) return;
+      wrap.append(h('div', { class: 'embfail' }, h('span', { text: 'Itt nem sikerült lejátszani.' }),
+        h('a', { href: location.origin + e.p + (e.s ? '?t=' + e.s : ''), target: '_blank', rel: 'noopener', text: 'Megnyitás új lapon' })));
+    };
+    v.addEventListener('error', () => { if (tries < 2) { tries++; load(v.currentTime || e.s || 0); } else fail(); });
+    const iv = setInterval(() => {
+      if (!wrap.isConnected) { clearInterval(iv); return; }
+      if (v.paused || v.ended) { stuck = 0; lastT = v.currentTime; return; }
+      if (v.currentTime !== lastT) { lastT = v.currentTime; stuck = 0; return; }
+      if (!stuck) { stuck = Date.now(); return; }
+      if (Date.now() - stuck > 9000) {
+        stuck = 0;
+        if (tries < 2) { tries++; load(v.currentTime || e.s || 0); } else fail();
+      }
+    }, 1000);
+    load(e.s || 0);
+    return wrap;
   }
   function embedCard(e, key) {
     key += ':' + e.k + e.id;
@@ -5144,7 +5198,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const isTc = e.k === 'tc';
     const href = isTc ? location.origin + e.p + (e.s ? '?t=' + e.s : '') : 'https://www.youtube.com/watch?v=' + e.id + (e.s ? '&t=' + e.s + 's' : '');
     const vi = isTc ? vinfo[e.id] || {} : {};
-    if (isTc && !(vinfo[e.id] && vinfo[e.id].t) && !viPending.has(e.id)) { if (vinfo[e.id] && vinfo[e.id].ok && !vinfo[e.id].t) delete vinfo[e.id].a18; wantVideoInfo(e.id, true); }
+    if (isTc && !viDone(e.id)) wantVideoInfo(e.id, true);
     const img = h('img', { class: 'embimg' + (vi.a18 ? ' a18' : ''), alt: '', decoding: 'async', loading: 'lazy',
       referrerpolicy: isTc ? 'same-origin' : 'no-referrer', src: isTc ? location.origin + '/media/videos/tmb/' + e.id + '/default.jpg' : 'https://i.ytimg.com/vi/' + e.id + '/hqdefault.jpg' });
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
