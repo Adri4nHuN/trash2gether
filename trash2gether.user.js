@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.46
+// @version      1.47
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.46';
+  const SCRIPT_VERSION = '1.47';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2496,6 +2496,8 @@ header .x.off{opacity:.5}
 .qrow:last-child{border-bottom:0}
 .a18{filter:blur(6px);clip-path:inset(0 round 5px)}
 .qthumb{width:64px;height:36px;object-fit:cover;border-radius:0;flex:none;background:var(--s2)}
+.qtw{position:relative;flex:none;display:block;width:64px;height:36px;line-height:0}
+.wbar{position:absolute;left:0;bottom:0;height:3px;max-width:100%;background:#2c90ff;pointer-events:none}
 .qinfo{min-width:0;flex:1;text-decoration:none;color:inherit}
 .qlist .qrow.now{border:2px solid var(--hi);border-radius:4px;padding:6px;margin:4px 0;background:color-mix(in srgb,var(--hi) 10%,transparent)}
 .qpend{margin:6px 0 2px;padding:6px 8px 2px;border:1px dashed var(--hi);border-radius:6px;background:color-mix(in srgb,var(--hi) 6%,transparent)}
@@ -3139,6 +3141,25 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     qResults.replaceChildren(...(items.length ? items.map(it => qRow(it, 'res')) : [h('div', { class: 'muted qnote', text: 'Nincs találat.' })]));
   }
   const isA18 = (id, it) => !!((it && it.a18) || (vinfo[id] && vinfo[id].a18));
+  function watchedFrac(id, d) {
+    let p = NaN;
+    try { p = parseFloat(localStorage.getItem('videoPlaybackPosition_' + id)); } catch (e) {}
+    const len = d > 0 ? d : (vinfo[id] && vinfo[id].d) || 0;
+    return isFinite(p) && p >= 3 && len > 0 ? Math.min(1, p / len) : 0;
+  }
+  function paintBar(bar) {
+    const f = watchedFrac(bar.dataset.vid, +bar.dataset.d || 0);
+    const w = f ? (f * 100).toFixed(1) + '%' : '0';
+    if (bar.style.width !== w) bar.style.width = w;
+    bar.style.display = f ? '' : 'none';
+  }
+  function wbar(id, d) {
+    const bar = h('span', { class: 'wbar', 'data-vid': id, 'data-d': d > 0 ? String(Math.round(d)) : '' });
+    paintBar(bar);
+    return bar;
+  }
+  setInterval(() => { if (!document.hidden && host.isConnected) shadow.querySelectorAll('.wbar').forEach(paintBar); }, 4000);
+  function thumbWrap(img, id, d) { return h('span', { class: 'qtw' }, img, wbar(id, d)); }
   function qRow(it, mode, idx) {
     const img = fixThumb(h('img', { class: 'qthumb' + (isA18(it.id, it) ? ' a18' : ''), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': it.id, src: tmbUrl(it.id) }));
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
@@ -3154,10 +3175,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (mode === 'pend') {
       acts.append(btn('qb ok', 'check-lg', '', { type: 'button', title: 'Jóváhagyás', 'aria-label': 'Jóváhagyás', onclick: () => qDecide(it.id, true) }),
         btn('qb no', 'x-lg', '', { type: 'button', title: 'Elutasítás', 'aria-label': 'Elutasítás', onclick: () => qDecide(it.id, false) }), open);
-      return h('div', { class: 'qrow', 'data-id': it.id }, img, info, acts);
+      return h('div', { class: 'qrow', 'data-id': it.id }, thumbWrap(img, it.id, d), info, acts);
     }
     if (mode === 'res') {
-      const row = h('div', { class: 'qrow pick', role: 'button', tabindex: '0' }, img, info, acts);
+      const row = h('div', { class: 'qrow pick', role: 'button', tabindex: '0' }, thumbWrap(img, it.id, d), info, acts);
       const mark = () => { row.classList.add('added'); row.setAttribute('aria-disabled', 'true'); row.title = locked && !canEditQ() && !inQueue(it.id) ? 'Elküldve jóváhagyásra' : 'Már a listán van'; acts.prepend(h('span', { class: 'qok' }, icon('check-lg'))); };
       const add = () => { if (!row.classList.contains('added') && suggest(it)) mark(); };
       row.title = 'Listára';
@@ -3180,7 +3201,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       acts.append(btn('qb', 'x-lg', '', { type: 'button', title: 'Törlés a listáról', 'aria-label': 'Törlés a listáról', onclick: () => qRemove(it.id) }));
     }
     acts.append(open);
-    const row = h('div', { class: 'qrow' + (edit ? ' drag' : '') + (now ? ' now' : ''), 'data-id': it.id, title: now ? 'Ez megy most' : '' }, img, info, acts);
+    const row = h('div', { class: 'qrow' + (edit ? ' drag' : '') + (now ? ' now' : ''), 'data-id': it.id, title: now ? 'Ez megy most' : '' }, thumbWrap(img, it.id, d), info, acts);
     if (edit) row.addEventListener('pointerdown', e => qDragStart(e, row, it.id));
     return row;
   }
@@ -4215,6 +4236,77 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (room && locked && !isHost && VPATH && sameVideo(VPATH, roomV)) { lockToast(); return; }
     v.currentTime = Math.min(t, Math.max(0, v.duration - 0.25));
   }
+  function stampSecs(txt, len) {
+    const m = /^\D{0,2}(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\D{0,2}$/.exec(String(txt || '').trim());
+    if (!m) return null;
+    const hh = m[1] == null ? 0 : +m[1], mm = +m[2], ss = +m[3];
+    if (ss > 59 || (m[1] != null && mm > 59)) return null;
+    const t = hh * 3600 + mm * 60 + ss;
+    return len && t > len ? null : t;
+  }
+  const stampSeen = new WeakSet();
+  function linkPageStamps() {
+    const id = vidId(VPATH);
+    const len = videoLen() || (id && vinfo[id] && vinfo[id].d) || 0;
+    if (!id || !len) return;
+    const base = location.origin + location.pathname;
+    document.querySelectorAll('.video-description a.timestamp').forEach(a => {
+      if (stampSeen.has(a)) return;
+      stampSeen.add(a);
+      const t = stampSecs(a.textContent, len);
+      if (t != null) a.href = base + '?t=' + t;
+    });
+    document.querySelectorAll('.comment-text').forEach(el => {
+      if (stampSeen.has(el)) return;
+      stampSeen.add(el);
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [];
+      let n;
+      while ((n = w.nextNode())) if (n.nodeValue.indexOf(':') >= 0 && !(n.parentElement && n.parentElement.closest('a'))) nodes.push(n);
+      for (const tn of nodes) {
+        const txt = tn.nodeValue, parts = [];
+        let last = 0, m;
+        STAMP.lastIndex = 0;
+        while ((m = STAMP.exec(txt))) {
+          const before = txt[m.index - 1], after = txt[m.index + m[0].length];
+          if ((before && /[\d:]/.test(before)) || (after && /[\d:]/.test(after))) continue;
+          const t = stampSecs(m[0], len);
+          if (t == null) continue;
+          if (m.index > last) parts.push(txt.slice(last, m.index));
+          const a = document.createElement('a');
+          a.className = 'timestamp';
+          a.href = base + '?t=' + t;
+          a.textContent = m[0];
+          parts.push(a);
+          last = m.index + m[0].length;
+        }
+        if (!parts.length) continue;
+        if (last < txt.length) parts.push(txt.slice(last));
+        tn.replaceWith(...parts);
+      }
+    });
+  }
+  if (VPATH) {
+    document.addEventListener('click', e => {
+      const a = e.target && e.target.closest ? e.target.closest('a.timestamp') : null;
+      if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !a.closest('.video-description, .comment-text')) return;
+      const v = getVideo(), t = stampSecs(a.textContent, videoLen());
+      if (!v || t == null || !videoLen()) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      jumpToStamp(t);
+      const r = v.getBoundingClientRect();
+      if (r.bottom < 80 || r.top > innerHeight - 80) v.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, true);
+    let stampT = null;
+    const stampSoon = () => { clearTimeout(stampT); stampT = setTimeout(linkPageStamps, 300); };
+    document.addEventListener('loadedmetadata', stampSoon, true);
+    [1500, 6000].forEach(ms => setTimeout(stampSoon, ms));
+    const watchComments = () => {
+      const cs = document.querySelector('.comments-section');
+      if (cs) new MutationObserver(stampSoon).observe(cs, { childList: true, subtree: true });
+      return !!cs;
+    };
+    if (!watchComments()) setTimeout(watchComments, 3000);
+  }
   function richParts(text, vid, plain) {
     return noteRuns(richUnits(String(text || ''), plain ? SHOW_PLAIN : SHOW_OPT)).map(n => {
       if (n.nodeName === 'IMG' || n.nodeName === 'A') return n;
@@ -4390,6 +4482,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const dm = [...d.querySelectorAll('script:not([src])')].map(x => /video_duration\s*=\s*"([\d.]+)"/.exec(x.textContent)).find(Boolean);
     const out = { ok: 1, a18, cats, u: up ? clean(up.textContent.trim(), 40) : '', views: vm ? +vm[1].replace(/\D/g, '') : null, age: am ? am[1].replace(/\s+/g, ' ') : '',
       lk: num('[id^="likes_video_"]'), dl: num('[id^="dislikes_video_"]') };
+    const ch = d.querySelector('.comments-section h1, .comments-section h2');
+    const cm = ch && /(\d[\d\s.]{0,8})\s*hozzászólás/.exec(ch.textContent);
+    if (cm) out.cc = +cm[1].replace(/\D/g, '');
     const t = og && og.content ? clean(og.content.replace(/\s+/g, ' ').trim(), TITLE_MAX) : '';
     if (t) out.t = t;
     if (dm && okTime(+dm[1]) && +dm[1] > 0) out.d = Math.round(+dm[1]);
@@ -5206,7 +5301,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   function tcMeta(id) {
     const i = vinfo[id];
     if (!i) return 'Trash City';
-    return ['Trash City', i.d > 0 ? fmtTime(i.d) : '', i.views != null ? i.views.toLocaleString('hu-HU') + ' megtekintés' : '', i.u || ''].filter(Boolean).join(' · ');
+    return ['Trash City', i.d > 0 ? fmtTime(i.d) : '', i.views != null ? i.views.toLocaleString('hu-HU') + ' megtekintés' : '',
+      i.cc > 0 && isFinite(i.cc) ? i.cc.toLocaleString('hu-HU') + ' hozzászólás' : '', i.u || ''].filter(Boolean).join(' · ');
   }
   function paintEmbeds(id) {
     msgsEl.querySelectorAll('.emb.tc[data-vid="' + id + '"]').forEach(card => {
@@ -5287,7 +5383,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const title = h('a', { class: 'embt', href, target: '_blank', rel: 'noopener noreferrer', title: 'Megnyitás új lapon', text: isTc ? vi.t || 'Trash City videó' : 'YouTube videó' });
     const meta = h('div', { class: 'embm', text: isTc ? tcMeta(e.id) : 'YouTube' + (e.s ? ' · ' + fmtTime(e.s) + '-től' : '') });
     const card = h('div', { class: 'emb ' + e.k, 'data-vid': isTc ? e.id : null },
-      h('button', { type: 'button', class: 'embthumb', title: 'Lejátszás itt', 'aria-label': 'Lejátszás itt' }, img, h('span', { class: 'embplay' }, icon('play-fill'))),
+      h('button', { type: 'button', class: 'embthumb', title: 'Lejátszás itt', 'aria-label': 'Lejátszás itt' }, img, h('span', { class: 'embplay' }, icon('play-fill')), isTc ? wbar(e.id, vi.d) : null),
       h('div', { class: 'embinfo' }, title, meta,
         isTc && room ? h('div', { class: 'embbtns' }, btn('embb', 'plus-lg', 'Listához', { title: 'A szoba listájához adás', onclick: () => {
           const i = vinfo[e.id] || {};
