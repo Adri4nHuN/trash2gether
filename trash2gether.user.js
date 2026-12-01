@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.49
+// @version      1.50
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.49';
+  const SCRIPT_VERSION = '1.50';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -182,7 +182,7 @@
   setTimeout(() => scanThumbs(document), 1200);
   const AUTO_KEY = 'tcwt_autonext', APC_KEY = 'tcwt_apcat';
   const APC_ORDERS = { rnd: 'Véletlenszerű', bw: 'Éppen nézett', mr: 'Legújabb', mv: 'Legnézettebb', tr: 'Legkedveltebb', tf: 'Legtöbb kedvencnek jelölés', lg: 'Leghosszabb', oldest: 'Legrégebbi' };
-  const APC_TIMES = { a: 'Összes', t: 'Hozzáadva ma', w: 'Hozzáadva ezen a héten' };
+  const APC_TIMES = { a: 'Összes', t: 'Hozzáadva ma', w: 'Hozzáadva ezen a héten', m: 'Hozzáadva ebben a hónapban' };
   const APC_OLD = { old: 'oldest', new: 'mr' };
   const slugOk = x => typeof x === 'string' && /^[a-z0-9-]{1,80}$/.test(x) && /[a-z0-9]/.test(x);
   function apCats() {
@@ -193,7 +193,7 @@
     const o = c ? (has(APC_OLD, c.o) ? APC_OLD[c.o] : c.o) : 'rnd';
     return { c: list, o: has(APC_ORDERS, o) ? o : 'rnd', t: c && has(APC_TIMES, c.t) ? c.t : 'a' };
   }
-  const apCatLabel = () => { const c = apCats(); return c.c.length ? c.c.map(x => x.n).join(', ') + (c.t === 't' ? ' (mai)' : c.t === 'w' ? ' (heti)' : '') : ''; };
+  const apCatLabel = () => { const c = apCats(); return c.c.length ? c.c.map(x => x.n).join(', ') + (c.t === 't' ? ' (mai)' : c.t === 'w' ? ' (heti)' : c.t === 'm' ? ' (havi)' : '') : ''; };
   const tmbUrl = id => location.origin + '/media/videos/tmb/' + id + '/' + (thumbPick[id] || 'default.jpg');
   function isFlat(im) {
     try {
@@ -3089,7 +3089,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const img = box.querySelector('img'), tm = box.querySelector('.time');
       const tp = img && /\/media\/videos\/tmb\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(img.getAttribute('src') || '');
       if (tp && tp[1] === id) noteThumb(id, tp[2]);
-      out.push({ id, p: videoPath(u.pathname) || '/video/' + id, t: clean((img && (img.getAttribute('title') || img.getAttribute('alt'))) || 'Videó', TITLE_MAX), d: parseDur(tm ? tm.textContent : ''), a18: !!(img && img.classList.contains('BLURTHIS')) });
+      const vl = box.closest('.videolist'), vw = vl && vl.querySelector('.content-views');
+      const vn = vw ? parseInt((/\d+/.exec(vw.textContent) || [''])[0], 10) : NaN;
+      out.push({ id, p: videoPath(u.pathname) || '/video/' + id, t: clean((img && (img.getAttribute('title') || img.getAttribute('alt'))) || 'Videó', TITLE_MAX), d: parseDur(tm ? tm.textContent : ''), a18: !!(img && img.classList.contains('BLURTHIS')), v: isFinite(vn) ? vn : 0 });
       if (out.length >= (max || 24)) break;
     }
     return out;
@@ -5520,26 +5522,24 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const SEEN_KEY = 'tcwt_seen';
     const seenList = () => { try { const a = JSON.parse(sess.get(SEEN_KEY) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(-60) : []; } catch (e) { return []; } };
     { const cur = vidId(VPATH), a = seenList().filter(x => x !== cur); a.push(cur); sess.set(SEEN_KEY, JSON.stringify(a.slice(-60))); }
-    const CSEEN_KEY = 'tcwt_apseen', CLIST_KEY = 'tcwt_aplist', CMETA_KEY = 'tcwt_apmeta', CATS_KEY = 'tcwt_cats';
+    const CSEEN_KEY = 'tcwt_apseen', CPAGE_KEY = 'tcwt_aplist2', CMETA_KEY = 'tcwt_apmeta', CATS_KEY = 'tcwt_cats', MB_KEY = 'tcwt_apmb', RND_KEY = 'tcwt_aprnd';
     const LIST_TTL = 3600000, CATS_TTL = 24 * 3600000;
     const readObj = k => { try { const v = JSON.parse(store.get(k) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
     const writeObj = (k, v) => { try { store.set(k, JSON.stringify(v)); } catch (e) {} };
-    const sortOf = o => (o === 'rnd' ? 'mr' : o);
-    const listTtl = (sort, t) => (sort === 'bw' || t === 't' ? 5 * 60000 : t === 'w' ? 30 * 60000 : LIST_TTL);
+    try { store.del('tcwt_aplist'); } catch (e) {}
+    const seenMap = readObj(CSEEN_KEY);
     {
-      const cur = vidId(VPATH), m = readObj(CSEEN_KEY);
-      delete m[cur]; m[cur] = Date.now();
-      const ks = Object.keys(m);
-      if (ks.length > 2000) ks.sort((a, b) => m[a] - m[b]).slice(0, ks.length - 2000).forEach(k => delete m[k]);
-      writeObj(CSEEN_KEY, m);
+      const cur = vidId(VPATH);
+      delete seenMap[cur]; seenMap[cur] = Date.now();
+      const ks = Object.keys(seenMap);
+      if (ks.length > 2000) ks.sort((a, b) => seenMap[a] - seenMap[b]).slice(0, ks.length - 2000).forEach(k => delete seenMap[k]);
+      writeObj(CSEEN_KEY, seenMap);
     }
+    const posOf = id => { try { const p = parseFloat(localStorage.getItem('videoPlaybackPosition_' + id)); return isFinite(p) ? p : 0; } catch (e) { return 0; } };
     function isSeen(id, since) {
-      const t = readObj(CSEEN_KEY)[id];
+      const t = seenMap[id];
       if (typeof t === 'number' && t > since) return true;
-      if (since) return false;
-      let pos = NaN;
-      try { pos = parseFloat(localStorage.getItem('videoPlaybackPosition_' + id)); } catch (e) {}
-      return isFinite(pos) && pos >= 3;
+      return !since && posOf(id) >= 3;
     }
     const catMeta = slug => { const m = readObj(CMETA_KEY)[slug]; return m && typeof m === 'object' ? m : {}; };
     function setMeta(slug, patch) {
@@ -5549,19 +5549,20 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (ks.length > 40) ks.slice(0, ks.length - 40).forEach(k => delete all[k]);
       writeObj(CMETA_KEY, all);
     }
-    function cachedPages(slug, sort, t) {
-      const all = readObj(CLIST_KEY), out = [];
-      for (const k in all) {
-        const [s0, o0, t0] = k.split('|');
-        if (s0 === slug && o0 === sort && t0 === t && all[k] && Date.now() - all[k].at < listTtl(sort, t) && Array.isArray(all[k].it)) out.push(all[k].it);
-      }
-      return out;
+    const listTtl = (sort, t) => (sort === 'bw' || t === 't' ? 5 * 60000 : t === 'w' ? 30 * 60000 : LIST_TTL);
+    const pageMem = readObj(CPAGE_KEY);
+    let pageSaveT = null;
+    function savePages() {
+      clearTimeout(pageSaveT);
+      pageSaveT = setTimeout(() => {
+        const ks = Object.keys(pageMem).sort((a, b) => (pageMem[b].at || 0) - (pageMem[a].at || 0));
+        ks.slice(16).forEach(k => delete pageMem[k]);
+        writeObj(CPAGE_KEY, pageMem);
+      }, 400);
     }
-    const lpOf = (slug, sort, t) => { const l = catMeta(slug).lps; return (l && +l[sort + '|' + t]) || 0; };
-    async function catPage(slug, o, t, page) {
-      const sort = sortOf(o), key = slug + '|' + sort + '|' + t + '|' + page;
-      const all = readObj(CLIST_KEY), hit = all[key];
-      if (hit && Date.now() - hit.at < listTtl(sort, t) && Array.isArray(hit.it)) return { it: hit.it, lp: lpOf(slug, sort, t) || 1 };
+    async function fetchPage(slug, sort, t, page) {
+      const key = slug + '|' + sort + '|' + t + '|' + page, hit = pageMem[key];
+      if (hit && Date.now() - hit.at < listTtl(sort, t) && Array.isArray(hit.it)) return hit;
       const q = new URLSearchParams();
       q.set('o', sort);
       if (t !== 'a') q.set('t', t);
@@ -5571,7 +5572,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (!r || !r.ok) return null;
       try { if (r.redirected && new URL(r.url).pathname !== '/videos/' + slug) return null; } catch (e) {}
       const d = new DOMParser().parseFromString(await r.text(), 'text/html');
-      const it = parseSearch(d, 80).map(x => ({ id: x.id, p: x.p, t: x.t, a18: x.a18 ? 1 : 0 }));
+      const it = parseSearch(d, 80).map(x => ({ id: x.id, p: x.p, t: x.t, a18: x.a18 ? 1 : 0, d: x.d || 0, v: x.v || 0 }));
       let lp = 1;
       d.querySelectorAll('a[href*="page="]').forEach(a => {
         try {
@@ -5580,63 +5581,231 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         } catch (e) {}
       });
       if (it.length) lp = Math.max(lp, page);
-      setMeta(slug, { lps: Object.assign({}, catMeta(slug).lps, { [sort + '|' + t]: lp }) });
-      const fresh = readObj(CLIST_KEY);
-      fresh[key] = { at: Date.now(), it };
-      const ks = Object.keys(fresh).sort((a, b) => (fresh[b].at || 0) - (fresh[a].at || 0));
-      ks.slice(10).forEach(k => delete fresh[k]);
-      writeObj(CLIST_KEY, fresh);
-      return { it, lp };
+      const rec = { at: Date.now(), it, lp };
+      pageMem[key] = rec;
+      savePages();
+      return rec;
     }
-    const pickOne = a => a[Math.floor(Math.random() * a.length)];
-    async function pickCat(cat, o, t, cur) {
-      let m = catMeta(cat.s);
-      const fresh = x => x && /^\d{1,10}$/.test(x.id) && videoPath(x.p) && x.id !== cur && !isSeen(x.id, m.since || 0);
-      const restart = t === 'a';
-      const sort = sortOf(o), pk = o + '|' + t;
+    const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+    const ymNow = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1); };
+    const mbState = () => { const m = readObj(MB_KEY); return m.ym === ymNow() ? m : { ym: ymNow(), lo: 0, hi: 0 }; };
+    let headLast = 0, headChain = Promise.resolve();
+    function upTime(id) {
+      const run = async () => {
+        while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+        const wait = headLast + 300 + Math.random() * 500 - Date.now();
+        if (wait > 0) await sleep(wait);
+        headLast = Date.now();
+        try {
+          const r = await fetch(location.origin + '/media/videos/tmb/' + id + '/1.jpg', { method: 'HEAD', credentials: 'same-origin' });
+          if (!r.ok) return null;
+          const t = Date.parse(r.headers.get('last-modified') || '');
+          return isFinite(t) ? t : null;
+        } catch (e) { return null; }
+      };
+      const p = headChain.then(run, run);
+      headChain = p.catch(() => {});
+      return p;
+    }
+    async function inMonth(id) {
+      const n = +id, st = mbState();
+      if (st.hi && n >= st.hi) return true;
+      if (n <= st.lo) return false;
+      const t = await upTime(id);
+      if (t == null) return null;
+      const in1 = t >= monthStart(), s2 = mbState();
+      if (in1) { if (!s2.hi || n < s2.hi) s2.hi = n; } else if (n > s2.lo) s2.lo = n;
+      writeObj(MB_KEY, s2);
+      return in1;
+    }
+    async function monthPrefix(items) {
+      if (!items.length) return 0;
+      if ((await inMonth(items[0].id)) === false) return 0;
+      if (await inMonth(items[items.length - 1].id)) return items.length;
+      let a = 0, b = items.length;
+      while (a < b) {
+        const mid = (a + b) >> 1;
+        let r = null;
+        for (let k = mid; k < b && r == null; k++) r = await inMonth(items[k].id);
+        if (r) a = mid + 1; else b = mid;
+      }
+      return a;
+    }
+    const KEYF = { mr: x => -(+x.id), oldest: x => +x.id, mv: x => -(x.v || 0), lg: x => -(x.d || 0) };
+    let plan = null, planJob = null, catNext = null, catFor = '';
+    const catSig = () => { const c = apCats(); return c.o + ':' + c.t + ':' + c.c.map(x => x.s).join(','); };
+    const planListeners = new Set();
+    const planChanged = () => planListeners.forEach(f => { try { f(); } catch (e) {} });
+    function newPlan() {
+      const cfg = apCats();
+      const p = { sig: catSig(), cfg, streams: [], rnd: null, built: false, empty: false };
+      const mm = cfg.t === 'm';
+      for (const cat of cfg.c) {
+        const meta = catMeta(cat.s), pk = cfg.o + '|' + cfg.t;
+        const start = mm || cfg.o === 'bw' || cfg.o === 'rnd' ? 1 : Math.max(1, (meta.pg && +meta.pg[pk]) || 1);
+        p.streams.push({ cat, start, page: start - 1, lp: Infinity, done: false, items: [], rank: null });
+      }
+      if (cfg.o === 'rnd') {
+        const r = readObj(RND_KEY);
+        p.rnd = r.sig === p.sig && Date.now() - (r.at || 0) < 6 * 3600000 && Array.isArray(r.items) ? r : { sig: p.sig, at: Date.now(), items: [], pages: {} };
+        if (!p.rnd.pages || typeof p.rnd.pages !== 'object') p.rnd.pages = {};
+      }
+      return p;
+    }
+    const sinceOf = slug => catMeta(slug).since || 0;
+    function freshFor(cur) {
+      const since = {};
+      return x => {
+        if (!x || !/^\d{1,10}$/.test(x.id) || !videoPath(x.p) || x.id === cur) return false;
+        if (!(x.cs in since)) since[x.cs] = sinceOf(x.cs);
+        return !isSeen(x.id, since[x.cs]);
+      };
+    }
+    function planList(p) {
+      p = p || plan;
+      if (!p) return [];
+      const fresh = freshFor(vidId(VPATH)), o = p.cfg.o;
+      if (o === 'rnd') return p.rnd.items.filter(fresh);
+      const got = new Set(), uniq = x => { if (got.has(x.id)) return false; got.add(x.id); return true; };
+      if (KEYF[o]) {
+        const all = [];
+        p.streams.forEach(s => s.items.forEach(x => all.push(x)));
+        const k = KEYF[o];
+        return all.filter(fresh).sort((a, b) => k(a) - k(b) || (+b.id - +a.id)).filter(uniq);
+      }
+      const lists = p.streams.map(s => {
+        const l = s.items.filter(fresh);
+        if (s.rank) l.sort((a, b) => ((s.rank[a.id] ?? 1e9) - (s.rank[b.id] ?? 1e9)) || (+b.id - +a.id));
+        return l;
+      });
+      const out = [];
+      for (let i = 0; lists.some(l => i < l.length); i++) lists.forEach(l => { if (i < l.length && uniq(l[i])) out.push(l[i]); });
+      return out;
+    }
+    const tag = (s, page) => x => Object.assign({}, x, { cs: s.cat.s, cn: s.cat.n, pg: page });
+    async function stepStream(p, s) {
+      const o = p.cfg.o, t = p.cfg.t;
+      if (t === 'm') {
+        if (s.done) return;
+        const page = s.page + 1;
+        const rec = await fetchPage(s.cat.s, 'mr', 'a', page);
+        if (!rec) { s.done = true; return; }
+        s.page = page; s.lp = rec.lp;
+        const n = await monthPrefix(rec.it);
+        const got = rec.it.slice(0, n).map(tag(s, page));
+        got.forEach(x => s.items.push(x));
+        if (o === 'rnd') {
+          const have = new Set(p.rnd.items.map(x => x.id)), add = got.filter(x => !have.has(x.id));
+          for (let i = add.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [add[i], add[j]] = [add[j], add[i]]; }
+          p.rnd.items.push(...add);
+          p.rnd.at = Date.now();
+          writeObj(RND_KEY, p.rnd);
+        }
+        if (n < rec.it.length || page >= rec.lp || page >= 6) s.done = true;
+        if (s.done && !KEYF[o] && o !== 'rnd' && s.items.length && !s.rank) {
+          s.rank = {};
+          let r = 0;
+          for (let pg = 1; pg <= 3; pg++) {
+            const rr = await fetchPage(s.cat.s, o, 'a', pg);
+            if (!rr) break;
+            rr.it.forEach(x => { if (!(x.id in s.rank)) s.rank[x.id] = r++; });
+            if (pg >= rr.lp) break;
+          }
+        }
+        return;
+      }
       if (o === 'rnd') {
-        const known = cachedPages(cat.s, sort, t).flat().filter(fresh);
-        if (known.length) return pickOne(known);
-        let lp = lpOf(cat.s, sort, t);
-        for (let k = 0; k < 2; k++) {
-          const page = lp > 1 ? 1 + Math.floor(Math.random() * lp) : 1;
-          const res = await catPage(cat.s, o, t, page);
-          if (!res) return null;
-          if (!res.it.length && page === 1) return null;
-          lp = res.lp;
-          const f = res.it.filter(fresh);
-          if (f.length) return pickOne(f);
-          if (lp <= 1) break;
-        }
-        if (lp <= 2 && restart) {
-          setMeta(cat.s, { since: Date.now() });
-          m = catMeta(cat.s);
-          const res = await catPage(cat.s, o, t, 1);
-          const f = res ? res.it.filter(fresh) : [];
-          return f.length ? pickOne(f) : null;
-        }
-        return null;
+        const done = p.rnd.pages[s.cat.s] || (p.rnd.pages[s.cat.s] = []);
+        const lp = s.lp !== Infinity ? s.lp : ((catMeta(s.cat.s).lps || {})['mr|' + t] || 0);
+        const left = [];
+        for (let i = 1; i <= Math.max(1, lp); i++) if (!done.includes(i)) left.push(i);
+        if (!left.length) { s.done = true; return; }
+        const page = left[Math.floor(Math.random() * left.length)];
+        const rec = await fetchPage(s.cat.s, 'mr', t, page);
+        if (!rec) { s.done = true; return; }
+        done.push(page);
+        s.lp = rec.lp;
+        setMeta(s.cat.s, { lps: Object.assign({}, catMeta(s.cat.s).lps, { ['mr|' + t]: rec.lp }) });
+        const have = new Set(p.rnd.items.map(x => x.id));
+        const add = rec.it.filter(x => !have.has(x.id)).map(tag(s, page));
+        for (let i = add.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [add[i], add[j]] = [add[j], add[i]]; }
+        p.rnd.items.push(...add);
+        if (p.rnd.items.length > 400) p.rnd.items = p.rnd.items.filter(freshFor(vidId(VPATH))).slice(-400);
+        p.rnd.at = Date.now();
+        if (done.length >= rec.lp) s.done = true;
+        writeObj(RND_KEY, p.rnd);
+        return;
       }
-      const savePg = n => setMeta(cat.s, { pg: Object.assign({}, catMeta(cat.s).pg, { [pk]: n }) });
-      let page = o === 'bw' ? 1 : Math.max(1, (m.pg && +m.pg[pk]) || 1), wrapped = false;
-      for (let k = 0; k < 4; k++) {
-        const res = await catPage(cat.s, o, t, page);
-        if (!res) return null;
-        if (!res.it.length && page === 1) return null;
-        const f = res.it.find(fresh);
-        if (f) { if (o !== 'bw') savePg(page); return f; }
-        if (page < res.lp && res.it.length) { page++; continue; }
-        if (wrapped || !restart || o === 'bw') break;
-        wrapped = true; page = 1;
-        setMeta(cat.s, { since: Date.now() });
-        savePg(1);
-        m = catMeta(cat.s);
-      }
-      if (o !== 'bw') savePg(page);
-      return null;
+      if (s.done) return;
+      const page = s.page + 1;
+      const rec = await fetchPage(s.cat.s, o, t, page);
+      if (!rec) { s.done = true; return; }
+      s.page = page; s.lp = rec.lp;
+      rec.it.forEach(x => s.items.push(tag(s, page)(x)));
+      if (!rec.it.length || page >= rec.lp) s.done = true;
     }
-    function relatedNext(onlyNames) {
-      const cur = vidId(VPATH), seen = seenList(), got = new Set(), cseen = onlyNames ? readObj(CSEEN_KEY) : null;
+    function saveCursors(p) {
+      if (p.cfg.t === 'm' || p.cfg.o === 'bw' || p.cfg.o === 'rnd') return;
+      const fresh = freshFor(vidId(VPATH)), pk = p.cfg.o + '|' + p.cfg.t;
+      p.streams.forEach(s => {
+        const f = s.items.find(fresh);
+        const pg = f ? f.pg : s.page;
+        if (pg && pg >= 1) setMeta(s.cat.s, { pg: Object.assign({}, catMeta(s.cat.s).pg, { [pk]: pg }) });
+      });
+    }
+    async function ensure(p, min, budget) {
+      const o = p.cfg.o;
+      while (budget-- > 0 && p === plan) {
+        const list = planList(p), open = p.streams.filter(s => !s.done);
+        if (!open.length) break;
+        let need = null;
+        if (p.cfg.t === 'm') {
+          need = open[0];
+        } else if (o === 'rnd') {
+          if (list.length < min) need = open[Math.floor(Math.random() * open.length)];
+        } else if (KEYF[o]) {
+          if (list.length < min) need = open.slice().sort((a, b) => a.items.length - b.items.length)[0];
+          else {
+            const k = KEYF[o], edge = k(list[min - 1]);
+            need = open.find(s => !s.items.length || k(s.items[s.items.length - 1]) <= edge) || null;
+          }
+        } else {
+          const fresh = freshFor(vidId(VPATH)), per = Math.ceil(min / p.streams.length);
+          need = open.find(s => s.items.filter(fresh).length < per) || null;
+        }
+        if (!need) break;
+        await stepStream(p, need);
+        if (p === plan) planChanged();
+      }
+    }
+    async function buildPlan(min, budget) {
+      const sig = catSig();
+      if (!apCats().c.length) { plan = null; catNext = null; catFor = ''; planChanged(); return null; }
+      if (!plan || plan.sig !== sig) {
+        plan = newPlan();
+        catNext = null; catFor = '';
+        planChanged();
+      }
+      const p = plan;
+      await ensure(p, min, budget);
+      if (p !== plan) return null;
+      let list = planList(p);
+      if (!list.length && p.cfg.t === 'a' && p.streams.every(s => s.done) && !p.wrapped) {
+        p.wrapped = true;
+        p.streams.forEach(s => { setMeta(s.cat.s, { since: Date.now() }); s.items = []; s.page = 0; s.start = 1; s.done = false; s.lp = Infinity; });
+        if (p.rnd) { p.rnd = { sig: p.sig, at: Date.now(), items: [], pages: {} }; writeObj(RND_KEY, p.rnd); }
+        await ensure(p, min, budget);
+        if (p !== plan) return null;
+        list = planList(p);
+      }
+      p.built = true;
+      p.empty = !list.length;
+      saveCursors(p);
+      planChanged();
+      return list;
+    }
+    function relatedNext() {
+      const cur = vidId(VPATH), seen = seenList(), got = new Set();
       let best = null, bestRank = Infinity;
       for (const a of document.querySelectorAll('.related-video a[href*="/video/"]')) {
         let u; try { u = new URL(a.href, location.href); } catch (e) { continue; }
@@ -5644,57 +5813,49 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const id = p && vidId(p);
         if (!id || id === cur || got.has(id)) continue;
         got.add(id);
-        let cn = '';
-        if (onlyNames) {
-          const vi = vinfo[id];
-          cn = vi && Array.isArray(vi.cats) ? vi.cats.find(n => onlyNames.has(n)) || '' : '';
-          if (!cn || cseen[id] || seen.includes(id)) continue;
-        }
         const rank = seen.indexOf(id);
         if (rank >= bestRank) continue;
         const box = a.closest('.related-video');
         const t = box && [...box.querySelectorAll('.content-info a')].map(x => x.textContent.replace(/\s+/g, ' ').trim()).find(Boolean);
         const ti = box && box.querySelector('img');
-        best = { p, id, title: cut(t || 'Következő videó', TITLE_MAX), a18: !!(ti && ti.classList.contains('BLURTHIS')), cn: cn || undefined };
+        best = { p, id, title: cut(t || 'Következő videó', TITLE_MAX), a18: !!(ti && ti.classList.contains('BLURTHIS')) };
         bestRank = rank;
         if (rank < 0) break;
       }
       return best;
     }
-    let catNext = null, catBusy = null, catFor = '';
-    const catSig = () => { const c = apCats(); return c.o + ':' + c.t + ':' + c.c.map(x => x.s).join(','); };
+    const asNext = x => ({ p: x.p, id: x.id, title: cut(x.t || 'Következő videó', TITLE_MAX), a18: !!x.a18, cat: true, cn: x.cn });
     function prepNext() {
-      if (catBusy) return catBusy;
-      const cfg = apCats();
-      if (!cfg.c.length) { catNext = null; return Promise.resolve(null); }
-      const sig = catSig();
-      const job = (async () => {
-        let r = null;
-        try {
-          const rel = relatedNext(new Set(cfg.c.map(x => x.n)));
-          if (rel) r = Object.assign(rel, { cat: true });
-          else {
-            const cur = vidId(VPATH), order = cfg.c.slice().sort(() => Math.random() - 0.5);
-            for (const cat of order.slice(0, 3)) {
-              const x = await pickCat(cat, cfg.o, cfg.t, cur);
-              if (x) { r = { p: x.p, id: x.id, title: cut(x.t || 'Következő videó', TITLE_MAX), a18: !!x.a18, cat: true, cn: cat.n }; break; }
-            }
-          }
-        } catch (e) { r = null; }
+      const want = catSig();
+      if (planJob && planJob.sig === want) return planJob;
+      const prev = planJob || Promise.resolve();
+      const job = prev.catch(() => {}).then(async () => {
+        const sig = catSig();
+        let list = null;
+        try { list = await buildPlan(12, 6 + 2 * apCats().c.length); } catch (e) { list = null; }
         if (sig !== catSig()) return null;
-        if (!r) { const f = relatedNext(); r = f ? Object.assign(f, { fb: true }) : null; }
+        if (!apCats().c.length) { catNext = null; catFor = ''; return null; }
+        const head = list && list[0];
+        const r = head ? asNext(head) : (() => { const f = relatedNext(); return f ? Object.assign(f, { fb: true }) : null; })();
         catNext = r; catFor = sig;
         if (nextBtn) nextBtn.style.display = nextVideo() ? '' : 'none';
+        planChanged();
         return r;
-      })();
-      catBusy = job;
-      job.finally(() => { if (catBusy === job) catBusy = null; });
+      });
+      job.sig = want;
+      planJob = job;
+      job.catch(() => {}).finally(() => { if (planJob === job) { planJob = null; planChanged(); } });
       return job;
     }
+    const catBusy = () => !!planJob;
     function nextVideo() {
       const fromQ = room && qNext();
       if (fromQ) return { p: fromQ.p, id: fromQ.id, title: fromQ.t, q: true, s: fromQ.s, a18: fromQ.a18 };
-      if (apCats().c.length) return catNext && catFor === catSig() ? catNext : null;
+      if (apCats().c.length) {
+        if (catFor !== catSig()) return null;
+        const head = plan && plan.sig === catFor ? planList()[0] : null;
+        return head ? asNext(head) : catNext;
+      }
       return relatedNext();
     }
     const svg = (vb, d) => {
@@ -5706,12 +5867,14 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     };
     const PLAY = 'M8 5v14l11-7z', PAUSE = 'M6 5h4v14H6zm8 0h4v14h-4z';
     let nextBtn = null, apBtn = null, apKnob = null, apTip = null, card = null, timer = null, fitted = null;
-    let catBtn = null, catTip = null, pop = null, catAll = null;
+    let catBtn = null, catTip = null, pop = null, catAll = null, popTab = sess.get('tcwt_aptab') === 'cats' ? 'cats' : 'next';
+    const GEAR = 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z';
+    const LISTI = 'M3 5h18v2H3zm3 6h12v2H6zm3 6h6v2H9z';
     function paintCat() {
       if (!catBtn) return;
       const lbl = apCatLabel();
       catBtn.classList.toggle('on', !!lbl);
-      catTip.textContent = lbl ? 'Csak innen: ' + cut(lbl, 60) : 'Kategóriák: mind';
+      catTip.textContent = lbl ? 'Automatikus: ' + cut(lbl, 60) : 'Automatikus lejátszás beállításai';
     }
     async function loadCats() {
       const c = readObj(CATS_KEY);
@@ -5735,7 +5898,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return out.length ? out : Array.isArray(c.c) ? c.c : [];
     }
     function saveCats(list, o, t) {
-      store.set(APC_KEY, JSON.stringify({ c: list.slice(0, 12), o, t: t || apCats().t }));
+      const now = apCats();
+      store.set(APC_KEY, JSON.stringify({ c: list.slice(0, 12), o: o || now.o, t: t || now.t }));
       catChanged();
     }
     function catChanged() {
@@ -5744,14 +5908,32 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (nextBtn) nextBtn.style.display = nextVideo() ? '' : 'none';
       if (room && isHost) announce();
       drawHost();
-      if (apCats().c.length && canSwitch()) prepNext();
+      if (!apCats().c.length) { plan = null; planChanged(); return; }
+      if (plan && plan.sig !== catSig()) { plan = null; }
+      prepNext();
     }
     function closePop() {
       if (!pop) return;
       pop.remove(); pop = null;
+      planListeners.clear();
       document.removeEventListener('pointerdown', outside, true);
     }
     function outside(e) { if (pop && !pop.contains(e.target) && !(catBtn && catBtn.contains(e.target))) closePop(); }
+    function bulkAdd(items) {
+      if (!room || !items.length) return;
+      if (canEditQ()) {
+        let n = 0;
+        for (const x of items) {
+          if (queue.length >= Q_MAX) break;
+          const it = qItem({ id: x.id, p: x.p, t: x.t || 'Videó', d: x.d || 0, a18: x.a18 ? 1 : undefined, by: shown() });
+          if (it && !inQueue(it.id)) { queue.push(it); n++; }
+        }
+        if (n) publishQueue();
+        showToast([icon(n ? 'check-lg' : 'exclamation-circle'), h('span', { text: n ? ' ' + n + ' videó a listára téve' : queue.length >= Q_MAX ? ' Megtelt a lista' : ' Már mind a listán van' })], 1800, '');
+        return;
+      }
+      items.slice(0, 5).forEach(x => suggest({ id: x.id, p: x.p, t: x.t || 'Videó', d: x.d || 0, a18: x.a18 ? 1 : undefined }));
+    }
     function openPop() {
       const vc = catBtn && catBtn.closest('.video-container');
       if (!vc) return;
@@ -5761,12 +5943,13 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         Object.keys(APC_ORDERS).map(k => { const o = h('option', { value: k, text: APC_ORDERS[k] }); if (k === cfg.o) o.selected = true; return o; }));
       const tsel = h('select', { class: 'vx-csel', 'aria-label': 'Idősáv' },
         Object.keys(APC_TIMES).map(k => { const o = h('option', { value: k, text: APC_TIMES[k] }); if (k === cfg.t) o.selected = true; return o; }));
-      tsel.addEventListener('change', () => { const now = apCats(); saveCats(now.c, now.o, tsel.value); });
+      sel.addEventListener('change', () => saveCats(apCats().c, sel.value));
+      tsel.addEventListener('change', () => saveCats(apCats().c, null, tsel.value));
       const q = h('input', { class: 'vx-cq', type: 'search', placeholder: 'Kategória keresése', 'aria-label': 'Kategória keresése', autocomplete: 'off' });
       const list = h('div', { class: 'vx-clist', role: 'group', 'aria-label': 'Kategóriák' }, h('div', { class: 'vx-cnote', text: 'Betöltés…' }));
       const note = h('div', { class: 'vx-cnote' });
       const paintNote = () => { const c = apCats().c; note.textContent = c.length ? 'Csak ezekből: ' + c.map(x => x.n).join(', ') : 'Nincs kiválasztva: a kapcsolódó videókból választ.'; };
-      const draw = () => {
+      const drawCats = () => {
         if (!catAll) return;
         const cur = apCats().c, on = new Set(cur.map(x => x.s));
         const needle = q.value.trim().toLocaleLowerCase('hu');
@@ -5778,35 +5961,105 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
           cb.checked = on.has(x.s);
           cb.addEventListener('change', () => {
             const now = apCats();
-            let c = now.c.filter(y => y.s !== x.s);
+            const c = now.c.filter(y => y.s !== x.s);
             if (cb.checked) { if (c.length >= 12) { cb.checked = false; showToast([h('span', { text: 'Legfeljebb 12 kategória választható' })], 2000, ''); return; } c.push({ s: x.s, n: x.n }); }
-            saveCats(c, now.o); paintNote(); draw();
+            saveCats(c); paintNote(); drawCats();
           });
           return h('label', { class: 'vx-copt' + (cb.checked ? ' sel' : '') }, cb, h('span', { text: x.n }));
         }) : [h('div', { class: 'vx-cnote', text: 'Nincs találat.' })]));
       };
-      sel.addEventListener('change', () => { const now = apCats(); saveCats(now.c, sel.value); });
-      q.addEventListener('input', draw);
-      pop = h('div', { class: 'vx-cpop', role: 'dialog', 'aria-label': 'Automatikus lejátszás kategóriái' },
-        h('div', { class: 'vx-chead' }, h('span', { text: 'Automatikus lejátszás innen' }), h('button', { type: 'button', class: 'vx-cx', 'aria-label': 'Bezárás', text: '×', onclick: closePop })),
-        h('div', { class: 'vx-crow' }, sel, tsel), q, list, note,
-        h('div', { class: 'vx-cfoot' }, h('button', { type: 'button', text: 'Összes kategória', onclick: () => { saveCats([], apCats().o); paintNote(); draw(); } })));
+      q.addEventListener('input', drawCats);
+      const catsPane = h('div', { class: 'vx-cpane' }, q, list, note,
+        h('div', { class: 'vx-cfoot' }, h('button', { type: 'button', text: 'Összes kategória', onclick: () => { saveCats([]); paintNote(); drawCats(); } })));
+      let limit = 30;
+      const nlist = h('div', { class: 'vx-clist vx-nlist', role: 'list', 'aria-label': 'Következő videók' });
+      const nfoot = h('div', { class: 'vx-cfoot' });
+      const nPane = h('div', { class: 'vx-cpane' }, nlist, nfoot);
+      const rowOf = (x, i) => {
+        const img = fixThumb(h('img', { class: 'vx-lth', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': x.id, src: tmbUrl(x.id), style: x.a18 || (vinfo[x.id] && vinfo[x.id].a18) ? 'filter:blur(8px)' : '' }));
+        img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+        const pos = posOf(x.id), frac = pos >= 3 && x.d > 0 ? Math.min(1, pos / x.d) : 0;
+        const meta = [x.cn || '', x.d ? fmtTime(x.d) : '', x.v ? x.v.toLocaleString('hu-HU') + ' megtekintés' : ''].filter(Boolean).join(' · ');
+        const acts = h('div', { class: 'vx-lacts' });
+        if (room) acts.append(h('button', { type: 'button', class: 'vx-lb', title: 'A szoba listájához', 'aria-label': 'A szoba listájához: ' + x.t, text: '+', onclick: () => bulkAdd([x]) }));
+        if (canSwitch()) acts.append(h('button', { type: 'button', class: 'vx-lb', title: 'Lejátszás most', 'aria-label': 'Lejátszás most: ' + x.t, onclick: () => { closePop(); stop(); markNav(); location.href = location.origin + x.p; } }, svg('0 0 24 24', PLAY)));
+        return h('div', { class: 'vx-lrow', role: 'listitem' },
+          h('span', { class: 'vx-lnum', text: String(i + 1) }),
+          h('span', { class: 'vx-lthw' }, img, frac ? h('span', { class: 'vx-lbar', style: 'width:' + (frac * 100).toFixed(1) + '%' }) : null),
+          h('div', { class: 'vx-linfo' }, h('div', { class: 'vx-lt', title: x.t, text: x.t }), meta ? h('div', { class: 'vx-lm', text: meta }) : null),
+          acts);
+      };
+      const drawNext = () => {
+        if (!pop || popTab !== 'next') return;
+        const c = apCats();
+        if (!c.c.length) {
+          nlist.replaceChildren(h('div', { class: 'vx-cnote', text: 'Nincs kategória kiválasztva, ilyenkor a kapcsolódó videókból választ. Kategóriát a Kategóriák fülön adhatsz meg.' }));
+          nfoot.replaceChildren();
+          return;
+        }
+        const items = plan && plan.sig === catSig() ? planList() : [];
+        const loading = !!planJob || !plan || !plan.built;
+        const fromQ = room && qNext();
+        const head = [];
+        if (fromQ) head.push(h('div', { class: 'vx-cnote', text: 'Előbb a szoba listája megy (' + queue.length + ' videó), utána ezek:' }));
+        if (!items.length) {
+          nlist.replaceChildren(...head, h('div', { class: 'vx-cnote', text: loading ? 'Videók gyűjtése…' : c.t !== 'a' ? 'Ebben az idősávban nincs több új videó, ilyenkor a kapcsolódó videókból választ.' : 'Nincs több videó.' }));
+        } else {
+          const keepTop = nlist.scrollTop;
+          nlist.replaceChildren(...head, ...items.slice(0, limit).map(rowOf), ...(loading ? [h('div', { class: 'vx-cnote', text: 'Videók gyűjtése…' })] : []));
+          nlist.scrollTop = keepTop;
+        }
+        const open = plan && plan.streams.some(s => !s.done);
+        const btns = [];
+        if (items.length > limit || (open && items.length)) {
+          const more = h('button', { type: 'button', text: 'Továbbiak', onclick: () => {
+            limit += 30;
+            if (items.length < limit && plan && !planJob) {
+              const p = plan;
+              const job = (async () => { await ensure(p, limit, 2); if (p === plan) { saveCursors(p); planChanged(); } })();
+              planJob = job;
+              job.catch(() => {}).finally(() => { if (planJob === job) planJob = null; drawNext(); });
+            }
+            drawNext();
+          } });
+          more.disabled = loading;
+          btns.push(more);
+        }
+        if (room && items.length) {
+          const max = canEditQ() ? Math.min(10, Q_MAX - queue.length) : 5;
+          if (max > 0) btns.push(h('button', { type: 'button', text: 'Első ' + Math.min(max, items.length) + ' a szoba listájához', onclick: () => bulkAdd(items.slice(0, max)) }));
+        }
+        nfoot.replaceChildren(...btns);
+      };
+      const tabBtn = (k, ic, txt) => h('button', { type: 'button', class: 'vx-tab', role: 'tab', 'aria-selected': String(popTab === k), onclick: () => { popTab = k; sess.set('tcwt_aptab', k); paintTabs(); } }, svg('0 0 24 24', ic), h('span', { text: txt }));
+      const tabs = h('div', { class: 'vx-tabs', role: 'tablist' }, tabBtn('next', LISTI, 'Következők'), tabBtn('cats', GEAR, 'Kategóriák'));
+      const body = h('div', { class: 'vx-cbody' });
+      function paintTabs() {
+        [...tabs.children].forEach((b, i) => b.setAttribute('aria-selected', String((i === 0 ? 'next' : 'cats') === popTab)));
+        body.replaceChildren(popTab === 'next' ? nPane : catsPane);
+        if (popTab === 'next') drawNext();
+        else { q.focus({ preventScroll: true }); if (catAll) drawCats(); }
+      }
+      pop = h('div', { class: 'vx-cpop', role: 'dialog', 'aria-label': 'Automatikus lejátszás' },
+        h('div', { class: 'vx-chead' }, h('span', { text: 'Automatikus lejátszás' }), h('button', { type: 'button', class: 'vx-cx', 'aria-label': 'Bezárás', text: '×', onclick: closePop })),
+        h('div', { class: 'vx-crow' }, sel, tsel), tabs, body);
       ['click', 'dblclick', 'pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(ev => pop.addEventListener(ev, e => e.stopPropagation(), { passive: ev === 'touchstart' || ev === 'wheel' }));
       ['keydown', 'keyup', 'keypress'].forEach(ev => pop.addEventListener(ev, e => { if (ev === 'keydown' && e.key === 'Escape') { closePop(); catBtn.focus(); } e.stopPropagation(); }));
       vc.appendChild(pop);
       document.addEventListener('pointerdown', outside, true);
+      planListeners.add(drawNext);
       paintNote();
-      q.focus({ preventScroll: true });
-      if (catAll) draw();
-      else loadCats().then(c => { catAll = c; if (!pop) return; if (c.length) draw(); else list.replaceChildren(h('div', { class: 'vx-cnote', text: 'A kategóriák nem töltődtek be.' })); });
+      paintTabs();
+      if (apCats().c.length && (!plan || plan.sig !== catSig() || !plan.built)) prepNext().then(drawNext);
+      if (catAll) drawCats();
+      else loadCats().then(c => { catAll = c; if (!pop) return; if (c.length) drawCats(); else list.replaceChildren(h('div', { class: 'vx-cnote', text: 'A kategóriák nem töltődtek be.' })); });
     }
-
     const FAST_KEY = 'tcwt_apfast';
     const fastHops = () => +(sess.get(FAST_KEY) || 0) || 0;
     let played = 0, lastPT = -1;
     function go(auto) {
       const n = nextVideo();
-      if (!n) { if (!auto && apCats().c.length && !catBusy) prepNext().then(x => { if (x) go(); }); return; }
+      if (!n) { if (!auto && apCats().c.length && !catBusy()) prepNext().then(x => { if (x) go(); }); return; }
       if (!canSwitch()) { showToast([icon('lock-fill'), h('span', { text: ' Szobában csak a host válthat videót' })], 2200, ''); return; }
       stop();
       markNav();
@@ -5893,7 +6146,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-cat svg{width:20px;height:20px;display:block}
 .vx-cat.on{color:#2c90ff}
 .vx-cat:hover .vx-tip,.vx-cat:focus-visible .vx-tip{opacity:1}
-.vx-cpop{position:absolute;right:8px;bottom:58px;z-index:7;width:min(280px,calc(100% - 16px));max-height:calc(100% - 70px);display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:6px;background:rgba(15,15,15,.95);color:#fff;font:14px/1.35 "Noto Sans",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6);cursor:default;text-align:left}
+.vx-cpop{position:absolute;right:8px;bottom:58px;z-index:7;width:min(340px,calc(100% - 16px));max-height:calc(100% - 70px);display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:6px;background:rgba(15,15,15,.95);color:#fff;font:14px/1.35 "Noto Sans",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6);cursor:default;text-align:left}
 .vx-chead{display:flex;align-items:center;gap:8px;font-weight:700}
 .vx-chead span{flex:1}
 .vx-cx{border:0;background:none;color:#bbb;font:20px/1 inherit;cursor:pointer;padding:0 2px}
@@ -5911,6 +6164,27 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-cfoot button{flex:1;border:0;border-radius:4px;padding:6px;font:700 12px/1.2 inherit;font-family:inherit;color:#fff;background:rgba(255,255,255,.16);cursor:pointer}
 .vx-cfoot button:hover{background:rgba(255,255,255,.26)}
 .video-container.vx-tiny .vx-cat{width:26px}
+.vx-tabs{display:flex;gap:4px;border-bottom:1px solid #333}
+.vx-tab{display:flex;align-items:center;gap:6px;border:0;background:none;color:#aaa;padding:6px 8px;margin-bottom:-1px;border-bottom:2px solid transparent;font:700 13px/1.2 inherit;font-family:inherit;cursor:pointer}
+.vx-tab svg{width:16px;height:16px;display:block}
+.vx-tab[aria-selected="true"]{color:#fff;border-bottom-color:#2c90ff}
+.vx-tab:hover{color:#fff}
+.vx-cbody{flex:1;min-height:0;display:flex;flex-direction:column}
+.vx-cpane{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.vx-lrow{display:flex;align-items:center;gap:8px;padding:4px;border-radius:4px}
+.vx-lrow:hover{background:rgba(255,255,255,.06)}
+.vx-lnum{flex:none;width:18px;text-align:right;color:#888;font-size:12px}
+.vx-lthw{position:relative;flex:none;width:64px;height:36px;background:#222;overflow:hidden}
+.vx-lth{display:block;width:64px;height:36px;object-fit:cover}
+.vx-lbar{position:absolute;left:0;bottom:0;height:3px;background:#2c90ff}
+.vx-linfo{flex:1;min-width:0}
+.vx-lt{font-size:13px;line-height:1.3;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+.vx-lm{color:#999;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vx-lacts{flex:none;display:flex;gap:4px}
+.vx-lb{width:26px;height:26px;border:0;border-radius:4px;background:rgba(255,255,255,.14);color:#fff;font:700 16px/1 inherit;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.vx-lb:hover{background:#2c90ff}
+.vx-lb svg{width:16px;height:16px;display:block}
+.vx-cfoot button:disabled{opacity:.5;cursor:default}
 @media (max-height:420px){.vx-nimg{display:none}}`;
         document.head.appendChild(st);
       }
@@ -5922,9 +6196,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         onclick: e => { e.stopPropagation(); refocus(); store.set(AP_KEY, isOn() ? '0' : '1'); paint(); if (room && isHost) announce(); drawHost(); if (!isOn()) stop(); else { const v = getVideo(); if (v && v.ended) countdown(); } } },
         h('span', { class: 'vx-track' }, apKnob), apTip);
       catTip = h('span', { class: 'vx-tip' });
-      catBtn = h('button', { type: 'button', class: 'vx-cat', 'aria-label': 'Automatikus lejátszás kategóriái', 'aria-haspopup': 'dialog',
+      catBtn = h('button', { type: 'button', class: 'vx-cat', 'aria-label': 'Automatikus lejátszás beállításai', 'aria-haspopup': 'dialog',
         onclick: e => { e.stopPropagation(); if (pop) closePop(); else openPop(); } },
-        svg('0 0 24 24', 'M3 5h18v2H3zm3 6h12v2H6zm3 6h6v2H9z'), catTip);
+        svg('0 0 24 24', GEAR), catTip);
       const play = ctr.querySelector('.play-pause-btn');
       if (play) play.after(nextBtn); else ctr.prepend(nextBtn);
       const right = ctr.querySelector('.captions-btn') || ctr.querySelector('.speed-btn') || ctr.querySelector('.full-screen-btn');
