@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.47
+// @version      1.48
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.47';
+  const SCRIPT_VERSION = '1.48';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -180,6 +180,16 @@
     } catch (e) {}
   }
   setTimeout(() => scanThumbs(document), 1200);
+  const AUTO_KEY = 'tcwt_autonext', APC_KEY = 'tcwt_apcat';
+  const APC_ORDERS = { rnd: 'Véletlenszerű', old: 'Időrendben (legrégebbitől)', new: 'Legújabbak elöl', mv: 'Legnézettebbek elöl' };
+  const slugOk = x => typeof x === 'string' && /^[a-z0-9-]{1,80}$/.test(x) && /[a-z0-9]/.test(x);
+  function apCats() {
+    let c = null;
+    try { c = JSON.parse(store.get(APC_KEY) || 'null'); } catch (e) {}
+    const list = c && Array.isArray(c.c) ? c.c.filter(x => x && slugOk(x.s) && typeof x.n === 'string' && x.n.trim()).slice(0, 12).map(x => ({ s: x.s, n: x.n.trim().slice(0, 40) })) : [];
+    return { c: list, o: c && Object.prototype.hasOwnProperty.call(APC_ORDERS, c.o) ? c.o : 'rnd' };
+  }
+  const apCatLabel = () => apCats().c.map(x => x.n).join(', ');
   const tmbUrl = id => location.origin + '/media/videos/tmb/' + id + '/' + (thumbPick[id] || 'default.jpg');
   function isFlat(im) {
     try {
@@ -1089,7 +1099,7 @@
     const lp = location.pathname.replace(/\/+$/, '');
     const u = lp === '/user' ? (acct ? safePath('/user/' + encodeURIComponent(acct.name)) : null) : safePath(location.pathname + location.search);
     const known = SITE_PAGES.some(x => x[0].test(lp)) || /^\/user(\/|$)/.test(lp);
-    return { c: cid, n: shown(), a: acct ? 1 : 0, hc: hostRec ? hostRec.c : undefined, br: client ? client.mask : undefined, v: VPATH, ui: myUi, t: u || known ? pageLabel() : 'Böngészik', u, j: myJoin(), tb: tabId, mv: mv || undefined, ld: ownLead() || isHost ? 1 : undefined, sv: SCRIPT_VERSION, no: myNote ? noteString(noteUnits(myNote), true) : undefined, nf: myNote ? fmtUpTo(noteUnits(myNote), 7) : undefined, nf2: myNote || undefined, ic: VPATH ? undefined : pageIcon() || undefined, at: Date.now() };
+    return { c: cid, n: shown(), a: acct ? 1 : 0, hc: hostRec ? hostRec.c : undefined, br: client ? client.mask : undefined, v: VPATH, ui: myUi, t: u || known ? pageLabel() : 'Böngészik', u, j: myJoin(), tb: tabId, mv: mv || undefined, ld: ownLead() || isHost ? 1 : undefined, sv: SCRIPT_VERSION, no: myNote ? noteString(noteUnits(myNote), true) : undefined, nf: myNote ? fmtUpTo(noteUnits(myNote), 7) : undefined, nf2: myNote || undefined, ic: VPATH ? undefined : pageIcon() || undefined, ac: isHost && store.get(AUTO_KEY) === '1' ? apCatLabel().slice(0, 160) || undefined : undefined, at: Date.now() };
   };
   function announce(mv) {
     lastAnnounce = Date.now();
@@ -1482,7 +1492,7 @@
     const was = deviceOnline(c);
     if (m) {
       const mvMs = typeof m.mv === 'number' && isFinite(m.mv) ? Math.min(Math.max(m.mv, 0), 60000) : 0;
-      members.set(psid, { ic: typeof m.ic === 'string' && PAGE_ICONS.has(m.ic) ? m.ic : '', no: cleanNote(typeof m.nf2 === 'string' ? m.nf2 : typeof m.nf === 'string' ? m.nf : m.no), c: c.slice(0, 20), n: cleanName(m.n), hc: typeof m.hc === 'string' ? m.hc.slice(0, 20) : null, v: videoPath(m.v), ui: validUi(m.ui), t: clean(m.t || '', TITLE_MAX), u: safePath(m.u), j: +m.j || 0, a: !!m.a, tb: typeof m.tb === 'string' ? m.tb.slice(0, 20) : null, mv: mvMs ? Date.now() + mvMs : 0, ld: !!m.ld, at: m.at, rx: Date.now(), sv: typeof m.sv === 'string' ? m.sv.slice(0, 20) : '', br: Number.isInteger(m.br) ? m.br & ((1 << BROKERS.length) - 1) : 0 });
+      members.set(psid, { ic: typeof m.ic === 'string' && PAGE_ICONS.has(m.ic) ? m.ic : '', no: cleanNote(typeof m.nf2 === 'string' ? m.nf2 : typeof m.nf === 'string' ? m.nf : m.no), c: c.slice(0, 20), n: cleanName(m.n), hc: typeof m.hc === 'string' ? m.hc.slice(0, 20) : null, v: videoPath(m.v), ui: validUi(m.ui), t: clean(m.t || '', TITLE_MAX), u: safePath(m.u), j: +m.j || 0, a: !!m.a, tb: typeof m.tb === 'string' ? m.tb.slice(0, 20) : null, mv: mvMs ? Date.now() + mvMs : 0, ld: !!m.ld, at: m.at, rx: Date.now(), sv: typeof m.sv === 'string' ? m.sv.slice(0, 20) : '', ac: typeof m.ac === 'string' ? cut(clean(m.ac, 200).replace(/\s+/g, ' ').trim(), 160) : '', br: Number.isInteger(m.br) ? m.br & ((1 << BROKERS.length) - 1) : 0 });
       dropGhost(c);
       peerVersion(m.sv);
     } else {
@@ -2970,7 +2980,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const fmodeBtn = btn('btn sec', 'paperclip', 'Fájlok: mindenki', { onclick: () => setFileMode((fileMode + 1) % 3) });
   const fmodeNote = h('div', { class: 'locknote fnote' });
   const lockNote = h('div', { class: 'locknote' });
-  const hostInfo = h('div', { class: 'hinfo' }, hostTxt, lockNote, fmodeNote);
+  const apNote = h('div', { class: 'locknote fnote open' });
+  const hostInfo = h('div', { class: 'hinfo' }, hostTxt, lockNote, fmodeNote, apNote);
   const showBtn = btn('btn', 'broadcast', 'Ezt nézzük', { title: 'A szoba is ezt a videót nézze', onclick: showToRoom });
   const noticeAdd = btn('btn sec', 'plus-lg', 'Listához adás', { title: 'Ez a videó a lista végére', onclick: () => {
     const id = vidId(VPATH);
@@ -3062,8 +3073,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   } });
   const qList = h('div', { class: 'qlist' });
   const parseDur = s => { const m = /(?:(\d+):)?(\d{1,2}):(\d{2})/.exec(s || ''); return m ? (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) : 0; };
-  function parseSearch(html) {
-    const d = new DOMParser().parseFromString(html, 'text/html');
+  function parseSearch(html, max) {
+    const d = typeof html === 'string' ? new DOMParser().parseFromString(html, 'text/html') : html;
     const out = [], got = new Set();
     for (const box of d.querySelectorAll('.thumb-overlay')) {
       const a = box.closest('a[href]');
@@ -3075,7 +3086,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const tp = img && /\/media\/videos\/tmb\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(img.getAttribute('src') || '');
       if (tp && tp[1] === id) noteThumb(id, tp[2]);
       out.push({ id, p: videoPath(u.pathname) || '/video/' + id, t: clean((img && (img.getAttribute('title') || img.getAttribute('alt'))) || 'Videó', TITLE_MAX), d: parseDur(tm ? tm.textContent : ''), a18: !!(img && img.classList.contains('BLURTHIS')) });
-      if (out.length >= 24) break;
+      if (out.length >= (max || 24)) break;
     }
     return out;
   }
@@ -4175,7 +4186,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     setText(fmodeNote, fTxt);
     fmodeNote.classList.toggle('open', fileMode === 0);
     setShow(fmodeNote, fTxt);
-    setShow(hostInfo, txt || lockTxt || fTxt);
+    const hm = !isHost && hostRec ? [...members.values()].find(x => x.c === hostRec.c && x.ac) : null;
+    const acTxt = isHost ? (store.get(AUTO_KEY) === '1' && apCatLabel() ? '▶ Automatikus: ' + apCatLabel() : '') : hm ? '▶ Automatikus: ' + hm.ac : '';
+    setText(apNote, acTxt);
+    setShow(apNote, acTxt);
+    setShow(hostInfo, txt || lockTxt || fTxt || acTxt);
     updateLockUi();
     setShow(lockBtn, isHost);
     setShow(fmodeBtn, isHost);
@@ -5494,17 +5509,121 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   (function autoNextInit() {
     if (!VPATH) return;
-    const AP_KEY = 'tcwt_autonext', WAIT_S = 5;
+    const AP_KEY = AUTO_KEY, WAIT_S = 5;
     const isOn = () => store.get(AP_KEY) === '1';
     const canSwitch = () => !room || (isHost && isLead());
     const wantsNext = () => isOn() || !!(room && isHost && qNext());
     const SEEN_KEY = 'tcwt_seen';
     const seenList = () => { try { const a = JSON.parse(sess.get(SEEN_KEY) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(-60) : []; } catch (e) { return []; } };
     { const cur = vidId(VPATH), a = seenList().filter(x => x !== cur); a.push(cur); sess.set(SEEN_KEY, JSON.stringify(a.slice(-60))); }
-    function nextVideo() {
-      const cur = vidId(VPATH), seen = seenList(), got = new Set();
-      const fromQ = room && qNext();
-      if (fromQ) return { p: fromQ.p, id: fromQ.id, title: fromQ.t, q: true, s: fromQ.s, a18: fromQ.a18 };
+    const CSEEN_KEY = 'tcwt_apseen', CLIST_KEY = 'tcwt_aplist', CMETA_KEY = 'tcwt_apmeta', CATS_KEY = 'tcwt_cats';
+    const LIST_TTL = 3600000, CATS_TTL = 24 * 3600000;
+    const readObj = k => { try { const v = JSON.parse(store.get(k) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+    const writeObj = (k, v) => { try { store.set(k, JSON.stringify(v)); } catch (e) {} };
+    const SORT = { rnd: 'mr', old: 'oldest', new: 'mr', mv: 'mv' };
+    {
+      const cur = vidId(VPATH), m = readObj(CSEEN_KEY);
+      delete m[cur]; m[cur] = Date.now();
+      const ks = Object.keys(m);
+      if (ks.length > 2000) ks.sort((a, b) => m[a] - m[b]).slice(0, ks.length - 2000).forEach(k => delete m[k]);
+      writeObj(CSEEN_KEY, m);
+    }
+    function isSeen(id, since) {
+      const t = readObj(CSEEN_KEY)[id];
+      if (typeof t === 'number' && t > since) return true;
+      if (since) return false;
+      let pos = NaN;
+      try { pos = parseFloat(localStorage.getItem('videoPlaybackPosition_' + id)); } catch (e) {}
+      return isFinite(pos) && pos >= 3;
+    }
+    const catMeta = slug => { const m = readObj(CMETA_KEY)[slug]; return m && typeof m === 'object' ? m : {}; };
+    function setMeta(slug, patch) {
+      const all = readObj(CMETA_KEY);
+      all[slug] = Object.assign({}, all[slug], patch);
+      const ks = Object.keys(all);
+      if (ks.length > 40) ks.slice(0, ks.length - 40).forEach(k => delete all[k]);
+      writeObj(CMETA_KEY, all);
+    }
+    function cachedPages(slug, sort) {
+      const all = readObj(CLIST_KEY), out = [];
+      for (const k in all) {
+        const [s0, o0] = k.split('|');
+        if (s0 === slug && o0 === sort && all[k] && Date.now() - all[k].at < LIST_TTL && Array.isArray(all[k].it)) out.push(all[k].it);
+      }
+      return out;
+    }
+    async function catPage(slug, o, page) {
+      const sort = SORT[o], key = slug + '|' + sort + '|' + page;
+      const all = readObj(CLIST_KEY), hit = all[key];
+      if (hit && Date.now() - hit.at < LIST_TTL && Array.isArray(hit.it)) return { it: hit.it, lp: catMeta(slug).lp || 1 };
+      const q = new URLSearchParams();
+      q.set('o', sort);
+      if (page > 1) q.set('page', String(page));
+      let r;
+      try { r = await siteFetch(location.origin + '/videos/' + slug + '?' + q); } catch (e) { return null; }
+      if (!r || !r.ok) return null;
+      try { if (r.redirected && new URL(r.url).pathname !== '/videos/' + slug) return null; } catch (e) {}
+      const d = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const it = parseSearch(d, 80).map(x => ({ id: x.id, p: x.p, t: x.t, a18: x.a18 ? 1 : 0 }));
+      let lp = 1;
+      d.querySelectorAll('a[href*="page="]').forEach(a => {
+        try {
+          const u = new URL(a.getAttribute('href'), location.origin);
+          if (u.origin === location.origin && u.pathname === '/videos/' + slug) lp = Math.max(lp, Math.min(5000, parseInt(u.searchParams.get('page'), 10) || 1));
+        } catch (e) {}
+      });
+      lp = Math.max(lp, page);
+      setMeta(slug, { lp, at: Date.now() });
+      const fresh = readObj(CLIST_KEY);
+      fresh[key] = { at: Date.now(), it };
+      const ks = Object.keys(fresh).sort((a, b) => (fresh[b].at || 0) - (fresh[a].at || 0));
+      ks.slice(8).forEach(k => delete fresh[k]);
+      writeObj(CLIST_KEY, fresh);
+      return { it, lp };
+    }
+    const pickOne = a => a[Math.floor(Math.random() * a.length)];
+    async function pickCat(cat, o, cur) {
+      let m = catMeta(cat.s);
+      const fresh = x => x && /^\d{1,10}$/.test(x.id) && videoPath(x.p) && x.id !== cur && !isSeen(x.id, m.since || 0);
+      if (o === 'rnd') {
+        const known = cachedPages(cat.s, SORT[o]).flat().filter(fresh);
+        if (known.length) return pickOne(known);
+        let lp = m.lp || 0;
+        for (let k = 0; k < 2; k++) {
+          const page = lp > 1 ? 1 + Math.floor(Math.random() * lp) : 1;
+          const res = await catPage(cat.s, o, page);
+          if (!res) return null;
+          lp = res.lp;
+          const f = res.it.filter(fresh);
+          if (f.length) return pickOne(f);
+          if (lp <= 1) break;
+        }
+        if (lp <= 2) {
+          setMeta(cat.s, { since: Date.now() });
+          m = catMeta(cat.s);
+          const res = await catPage(cat.s, o, 1);
+          const f = res ? res.it.filter(fresh) : [];
+          return f.length ? pickOne(f) : null;
+        }
+        return null;
+      }
+      let page = Math.max(1, (m.pg && +m.pg[o]) || 1), wrapped = false;
+      for (let k = 0; k < 4; k++) {
+        const res = await catPage(cat.s, o, page);
+        if (!res) return null;
+        const f = res.it.find(fresh);
+        if (f) { setMeta(cat.s, { pg: Object.assign({}, catMeta(cat.s).pg, { [o]: page }) }); return f; }
+        if (page < res.lp && res.it.length) { page++; continue; }
+        if (wrapped) break;
+        wrapped = true; page = 1;
+        setMeta(cat.s, { since: Date.now(), pg: Object.assign({}, catMeta(cat.s).pg, { [o]: 1 }) });
+        m = catMeta(cat.s);
+      }
+      setMeta(cat.s, { pg: Object.assign({}, catMeta(cat.s).pg, { [o]: page }) });
+      return null;
+    }
+    function relatedNext(onlyNames) {
+      const cur = vidId(VPATH), seen = seenList(), got = new Set(), cseen = onlyNames ? readObj(CSEEN_KEY) : null;
       let best = null, bestRank = Infinity;
       for (const a of document.querySelectorAll('.related-video a[href*="/video/"]')) {
         let u; try { u = new URL(a.href, location.href); } catch (e) { continue; }
@@ -5512,16 +5631,58 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const id = p && vidId(p);
         if (!id || id === cur || got.has(id)) continue;
         got.add(id);
+        let cn = '';
+        if (onlyNames) {
+          const vi = vinfo[id];
+          cn = vi && Array.isArray(vi.cats) ? vi.cats.find(n => onlyNames.has(n)) || '' : '';
+          if (!cn || cseen[id] || seen.includes(id)) continue;
+        }
         const rank = seen.indexOf(id);
         if (rank >= bestRank) continue;
         const box = a.closest('.related-video');
         const t = box && [...box.querySelectorAll('.content-info a')].map(x => x.textContent.replace(/\s+/g, ' ').trim()).find(Boolean);
         const ti = box && box.querySelector('img');
-        best = { p, id, title: cut(t || 'Következő videó', TITLE_MAX), a18: !!(ti && ti.classList.contains('BLURTHIS')) };
+        best = { p, id, title: cut(t || 'Következő videó', TITLE_MAX), a18: !!(ti && ti.classList.contains('BLURTHIS')), cn: cn || undefined };
         bestRank = rank;
         if (rank < 0) break;
       }
       return best;
+    }
+    let catNext = null, catBusy = null, catFor = '';
+    const catSig = () => { const c = apCats(); return c.o + ':' + c.c.map(x => x.s).join(','); };
+    function prepNext() {
+      if (catBusy) return catBusy;
+      const cfg = apCats();
+      if (!cfg.c.length) { catNext = null; return Promise.resolve(null); }
+      const sig = catSig();
+      const job = (async () => {
+        let r = null;
+        try {
+          const rel = relatedNext(new Set(cfg.c.map(x => x.n)));
+          if (rel) r = Object.assign(rel, { cat: true });
+          else {
+            const cur = vidId(VPATH), order = cfg.c.slice().sort(() => Math.random() - 0.5);
+            for (const cat of order.slice(0, 3)) {
+              const x = await pickCat(cat, cfg.o, cur);
+              if (x) { r = { p: x.p, id: x.id, title: cut(x.t || 'Következő videó', TITLE_MAX), a18: !!x.a18, cat: true, cn: cat.n }; break; }
+            }
+          }
+        } catch (e) { r = null; }
+        if (sig !== catSig()) return null;
+        if (!r) { const f = relatedNext(); r = f ? Object.assign(f, { fb: true }) : null; }
+        catNext = r; catFor = sig;
+        if (nextBtn) nextBtn.style.display = nextVideo() ? '' : 'none';
+        return r;
+      })();
+      catBusy = job;
+      job.finally(() => { if (catBusy === job) catBusy = null; });
+      return job;
+    }
+    function nextVideo() {
+      const fromQ = room && qNext();
+      if (fromQ) return { p: fromQ.p, id: fromQ.id, title: fromQ.t, q: true, s: fromQ.s, a18: fromQ.a18 };
+      if (apCats().c.length) return catNext && catFor === catSig() ? catNext : null;
+      return relatedNext();
     }
     const svg = (vb, d) => {
       const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -5532,13 +5693,104 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     };
     const PLAY = 'M8 5v14l11-7z', PAUSE = 'M6 5h4v14H6zm8 0h4v14h-4z';
     let nextBtn = null, apBtn = null, apKnob = null, apTip = null, card = null, timer = null, fitted = null;
+    let catBtn = null, catTip = null, pop = null, catAll = null;
+    function paintCat() {
+      if (!catBtn) return;
+      const lbl = apCatLabel();
+      catBtn.classList.toggle('on', !!lbl);
+      catTip.textContent = lbl ? 'Csak innen: ' + cut(lbl, 60) : 'Kategóriák: mind';
+    }
+    async function loadCats() {
+      const c = readObj(CATS_KEY);
+      if (Array.isArray(c.c) && c.c.length && Date.now() - (c.at || 0) < CATS_TTL) return c.c;
+      let r;
+      try { r = await siteFetch(location.origin + '/categories', undefined, true); } catch (e) { return Array.isArray(c.c) ? c.c : []; }
+      if (!r || !r.ok) return Array.isArray(c.c) ? c.c : [];
+      const d = new DOMParser().parseFromString(await r.text(), 'text/html'), out = [], got = new Set();
+      d.querySelectorAll('a[href^="/videos/"]').forEach(a => {
+        let slug = '';
+        try { slug = decodeURIComponent(new URL(a.getAttribute('href'), location.origin).pathname.slice(8)); } catch (e) { return; }
+        if (!slugOk(slug) || got.has(slug)) return;
+        const tt = a.querySelector('.title-truncate') || a.querySelector('.category-title');
+        const im = a.querySelector('img');
+        const n = clean(((tt && tt.textContent) || (im && im.getAttribute('title')) || '').replace(/\s+/g, ' ').replace(/^[\s.…]+/, '').trim(), 40);
+        if (!n) return;
+        got.add(slug); out.push({ s: slug, n });
+      });
+      out.sort((a, b) => a.n.localeCompare(b.n, 'hu'));
+      if (out.length) writeObj(CATS_KEY, { at: Date.now(), c: out });
+      return out.length ? out : Array.isArray(c.c) ? c.c : [];
+    }
+    function saveCats(list, o) {
+      store.set(APC_KEY, JSON.stringify({ c: list.slice(0, 12), o }));
+      catChanged();
+    }
+    function catChanged() {
+      catNext = null; catFor = '';
+      paintCat();
+      if (nextBtn) nextBtn.style.display = nextVideo() ? '' : 'none';
+      if (room && isHost) announce();
+      drawHost();
+      if (apCats().c.length && canSwitch()) prepNext();
+    }
+    function closePop() {
+      if (!pop) return;
+      pop.remove(); pop = null;
+      document.removeEventListener('pointerdown', outside, true);
+    }
+    function outside(e) { if (pop && !pop.contains(e.target) && !(catBtn && catBtn.contains(e.target))) closePop(); }
+    function openPop() {
+      const vc = catBtn && catBtn.closest('.video-container');
+      if (!vc) return;
+      closePop();
+      const cfg = apCats(), pinned = new Set(cfg.c.map(x => x.s));
+      const sel = h('select', { class: 'vx-csel', 'aria-label': 'Sorrend' },
+        Object.keys(APC_ORDERS).map(k => { const o = h('option', { value: k, text: APC_ORDERS[k] }); if (k === cfg.o) o.selected = true; return o; }));
+      const q = h('input', { class: 'vx-cq', type: 'search', placeholder: 'Kategória keresése', 'aria-label': 'Kategória keresése', autocomplete: 'off' });
+      const list = h('div', { class: 'vx-clist', role: 'group', 'aria-label': 'Kategóriák' }, h('div', { class: 'vx-cnote', text: 'Betöltés…' }));
+      const note = h('div', { class: 'vx-cnote' });
+      const paintNote = () => { const c = apCats().c; note.textContent = c.length ? 'Csak ezekből: ' + c.map(x => x.n).join(', ') : 'Nincs kiválasztva: a kapcsolódó videókból választ.'; };
+      const draw = () => {
+        if (!catAll) return;
+        const cur = apCats().c, on = new Set(cur.map(x => x.s));
+        const needle = q.value.trim().toLocaleLowerCase('hu');
+        const all = cur.filter(x => !catAll.some(y => y.s === x.s)).concat(catAll);
+        const rows = all.filter(x => on.has(x.s) || !needle || x.n.toLocaleLowerCase('hu').includes(needle))
+          .sort((a, b) => (pinned.has(b.s) - pinned.has(a.s)) || a.n.localeCompare(b.n, 'hu'));
+        list.replaceChildren(...(rows.length ? rows.map(x => {
+          const cb = h('input', { type: 'checkbox' });
+          cb.checked = on.has(x.s);
+          cb.addEventListener('change', () => {
+            const now = apCats();
+            let c = now.c.filter(y => y.s !== x.s);
+            if (cb.checked) { if (c.length >= 12) { cb.checked = false; showToast([h('span', { text: 'Legfeljebb 12 kategória választható' })], 2000, ''); return; } c.push({ s: x.s, n: x.n }); }
+            saveCats(c, now.o); paintNote(); draw();
+          });
+          return h('label', { class: 'vx-copt' + (cb.checked ? ' sel' : '') }, cb, h('span', { text: x.n }));
+        }) : [h('div', { class: 'vx-cnote', text: 'Nincs találat.' })]));
+      };
+      sel.addEventListener('change', () => { const now = apCats(); saveCats(now.c, sel.value); });
+      q.addEventListener('input', draw);
+      pop = h('div', { class: 'vx-cpop', role: 'dialog', 'aria-label': 'Automatikus lejátszás kategóriái' },
+        h('div', { class: 'vx-chead' }, h('span', { text: 'Automatikus lejátszás innen' }), h('button', { type: 'button', class: 'vx-cx', 'aria-label': 'Bezárás', text: '×', onclick: closePop })),
+        sel, q, list, note,
+        h('div', { class: 'vx-cfoot' }, h('button', { type: 'button', text: 'Összes kategória', onclick: () => { saveCats([], apCats().o); paintNote(); draw(); } })));
+      ['click', 'dblclick', 'pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(ev => pop.addEventListener(ev, e => e.stopPropagation(), { passive: ev === 'touchstart' || ev === 'wheel' }));
+      ['keydown', 'keyup', 'keypress'].forEach(ev => pop.addEventListener(ev, e => { if (ev === 'keydown' && e.key === 'Escape') { closePop(); catBtn.focus(); } e.stopPropagation(); }));
+      vc.appendChild(pop);
+      document.addEventListener('pointerdown', outside, true);
+      paintNote();
+      q.focus({ preventScroll: true });
+      if (catAll) draw();
+      else loadCats().then(c => { catAll = c; if (!pop) return; if (c.length) draw(); else list.replaceChildren(h('div', { class: 'vx-cnote', text: 'A kategóriák nem töltődtek be.' })); });
+    }
 
     const FAST_KEY = 'tcwt_apfast';
     const fastHops = () => +(sess.get(FAST_KEY) || 0) || 0;
     let played = 0, lastPT = -1;
     function go(auto) {
       const n = nextVideo();
-      if (!n) return;
+      if (!n) { if (!auto && apCats().c.length && !catBusy) prepNext().then(x => { if (x) go(); }); return; }
       if (!canSwitch()) { showToast([icon('lock-fill'), h('span', { text: ' Szobában csak a host válthat videót' })], 2200, ''); return; }
       stop();
       markNav();
@@ -5549,12 +5801,19 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       clearInterval(timer); timer = null;
       if (card) { card.remove(); card = null; }
     }
+    let catWait = false;
     function countdown() {
-      const vc = document.querySelector('.video-container'), n = nextVideo();
+      const vc = document.querySelector('.video-container');
+      let n = nextVideo();
+      if (!n && !catWait && vc && !card && wantsNext() && canSwitch() && apCats().c.length && !(room && qNext())) {
+        catWait = true;
+        prepNext().then(() => { catWait = false; const v = getVideo(); if (v && v.ended) countdown(); });
+        return;
+      }
       if (!vc || !n || card || !wantsNext() || !canSwitch()) return;
       const braked = fastHops() >= 3 && played < 2;
       const until = Date.now() + WAIT_S * 1000;
-      const capBase = n.q ? 'Következő a listáról' : 'Következő videó';
+      const capBase = n.q ? 'Következő a listáról' : n.cn ? 'Következő innen: ' + n.cn : 'Következő videó';
       const cap = h('div', { class: 'vx-ncap', text: braked ? capBase : capBase + ' ' + WAIT_S + ' mp múlva' });
       const img = fixThumb(h('img', { class: 'vx-nimg', alt: '', style: n.a18 || (vinfo[n.id] && vinfo[n.id].a18) ? 'filter:blur(14px)' : '', 'data-vid': n.id, src: tmbUrl(n.id) }));
       img.addEventListener('error', () => img.remove());
@@ -5614,6 +5873,26 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .video-container.vx-narrow .vx-track{width:28px}
 .video-container.vx-narrow .vx-knob{width:18px;height:18px;top:-2px}
 .video-container.vx-narrow .vx-ap.on .vx-knob{transform:translateX(10px)}
+.video-controls-container .controls button.vx-cat{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:32px;color:inherit}
+.vx-cat svg{width:20px;height:20px;display:block}
+.vx-cat.on{color:#2c90ff}
+.vx-cat:hover .vx-tip,.vx-cat:focus-visible .vx-tip{opacity:1}
+.vx-cpop{position:absolute;right:8px;bottom:58px;z-index:7;width:min(280px,calc(100% - 16px));max-height:calc(100% - 70px);display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:6px;background:rgba(15,15,15,.95);color:#fff;font:14px/1.35 "Noto Sans",system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.6);cursor:default;text-align:left}
+.vx-chead{display:flex;align-items:center;gap:8px;font-weight:700}
+.vx-chead span{flex:1}
+.vx-cx{border:0;background:none;color:#bbb;font:20px/1 inherit;cursor:pointer;padding:0 2px}
+.vx-cx:hover{color:#fff}
+.vx-csel,.vx-cq{width:100%;box-sizing:border-box;border:1px solid #444;border-radius:4px;background:#222;color:#fff;padding:5px 7px;font:13px/1.3 inherit;font-family:inherit}
+.vx-clist{flex:1;min-height:60px;overflow:auto;display:flex;flex-direction:column;gap:1px}
+.vx-copt{display:flex;align-items:center;gap:8px;padding:4px 4px;border-radius:4px;cursor:pointer;font-size:13px}
+.vx-copt:hover{background:rgba(255,255,255,.08)}
+.vx-copt input{margin:0;accent-color:#2c90ff;flex:none}
+.vx-copt.sel{color:#8ec5ff}
+.vx-cnote{color:#aaa;font-size:12px}
+.vx-cfoot{display:flex;gap:8px}
+.vx-cfoot button{flex:1;border:0;border-radius:4px;padding:6px;font:700 12px/1.2 inherit;font-family:inherit;color:#fff;background:rgba(255,255,255,.16);cursor:pointer}
+.vx-cfoot button:hover{background:rgba(255,255,255,.26)}
+.video-container.vx-tiny .vx-cat{width:26px}
 @media (max-height:420px){.vx-nimg{display:none}}`;
         document.head.appendChild(st);
       }
@@ -5622,12 +5901,18 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       apKnob = h('span', { class: 'vx-knob' });
       apTip = h('span', { class: 'vx-tip' });
       apBtn = h('button', { type: 'button', class: 'vx-ap', role: 'switch', 'aria-label': 'Automatikus lejátszás',
-        onclick: e => { e.stopPropagation(); refocus(); store.set(AP_KEY, isOn() ? '0' : '1'); paint(); if (!isOn()) stop(); else { const v = getVideo(); if (v && v.ended) countdown(); } } },
+        onclick: e => { e.stopPropagation(); refocus(); store.set(AP_KEY, isOn() ? '0' : '1'); paint(); if (room && isHost) announce(); drawHost(); if (!isOn()) stop(); else { const v = getVideo(); if (v && v.ended) countdown(); } } },
         h('span', { class: 'vx-track' }, apKnob), apTip);
+      catTip = h('span', { class: 'vx-tip' });
+      catBtn = h('button', { type: 'button', class: 'vx-cat', 'aria-label': 'Automatikus lejátszás kategóriái', 'aria-haspopup': 'dialog',
+        onclick: e => { e.stopPropagation(); if (pop) closePop(); else openPop(); } },
+        svg('0 0 24 24', 'M3 5h18v2H3zm3 6h12v2H6zm3 6h6v2H9z'), catTip);
       const play = ctr.querySelector('.play-pause-btn');
       if (play) play.after(nextBtn); else ctr.prepend(nextBtn);
       const right = ctr.querySelector('.captions-btn') || ctr.querySelector('.speed-btn') || ctr.querySelector('.full-screen-btn');
       if (right) right.before(apBtn); else ctr.append(apBtn);
+      apBtn.after(catBtn);
+      paintCat();
       nextBtn.style.display = nextVideo() ? '' : 'none';
       paint();
       const vc = ctr.closest('.video-container');
@@ -5657,7 +5942,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     let tries = 0;
     const iv = setInterval(() => { watch(); if ((build() && hookedV) || ++tries > 40) clearInterval(iv); }, 500);
     build(); watch();
-    addEventListener('storage', e => { if (e.key === AP_KEY) { paint(); if (!isOn()) stop(); } });
+    addEventListener('storage', e => {
+      if (e.key === AP_KEY) { paint(); if (!isOn()) stop(); if (room && isHost) announce(); drawHost(); }
+      if (e.key === APC_KEY) catChanged();
+    });
+    setTimeout(() => { if (apCats().c.length && canSwitch()) prepNext(); }, 5000);
   })();
 
   (async function init() {
