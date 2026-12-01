@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.48
+// @version      1.49
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.48';
+  const SCRIPT_VERSION = '1.49';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -181,15 +181,19 @@
   }
   setTimeout(() => scanThumbs(document), 1200);
   const AUTO_KEY = 'tcwt_autonext', APC_KEY = 'tcwt_apcat';
-  const APC_ORDERS = { rnd: 'Véletlenszerű', old: 'Időrendben (legrégebbitől)', new: 'Legújabbak elöl', mv: 'Legnézettebbek elöl' };
+  const APC_ORDERS = { rnd: 'Véletlenszerű', bw: 'Éppen nézett', mr: 'Legújabb', mv: 'Legnézettebb', tr: 'Legkedveltebb', tf: 'Legtöbb kedvencnek jelölés', lg: 'Leghosszabb', oldest: 'Legrégebbi' };
+  const APC_TIMES = { a: 'Összes', t: 'Hozzáadva ma', w: 'Hozzáadva ezen a héten' };
+  const APC_OLD = { old: 'oldest', new: 'mr' };
   const slugOk = x => typeof x === 'string' && /^[a-z0-9-]{1,80}$/.test(x) && /[a-z0-9]/.test(x);
   function apCats() {
     let c = null;
     try { c = JSON.parse(store.get(APC_KEY) || 'null'); } catch (e) {}
     const list = c && Array.isArray(c.c) ? c.c.filter(x => x && slugOk(x.s) && typeof x.n === 'string' && x.n.trim()).slice(0, 12).map(x => ({ s: x.s, n: x.n.trim().slice(0, 40) })) : [];
-    return { c: list, o: c && Object.prototype.hasOwnProperty.call(APC_ORDERS, c.o) ? c.o : 'rnd' };
+    const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+    const o = c ? (has(APC_OLD, c.o) ? APC_OLD[c.o] : c.o) : 'rnd';
+    return { c: list, o: has(APC_ORDERS, o) ? o : 'rnd', t: c && has(APC_TIMES, c.t) ? c.t : 'a' };
   }
-  const apCatLabel = () => apCats().c.map(x => x.n).join(', ');
+  const apCatLabel = () => { const c = apCats(); return c.c.length ? c.c.map(x => x.n).join(', ') + (c.t === 't' ? ' (mai)' : c.t === 'w' ? ' (heti)' : '') : ''; };
   const tmbUrl = id => location.origin + '/media/videos/tmb/' + id + '/' + (thumbPick[id] || 'default.jpg');
   function isFlat(im) {
     try {
@@ -5520,7 +5524,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const LIST_TTL = 3600000, CATS_TTL = 24 * 3600000;
     const readObj = k => { try { const v = JSON.parse(store.get(k) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
     const writeObj = (k, v) => { try { store.set(k, JSON.stringify(v)); } catch (e) {} };
-    const SORT = { rnd: 'mr', old: 'oldest', new: 'mr', mv: 'mv' };
+    const sortOf = o => (o === 'rnd' ? 'mr' : o);
+    const listTtl = (sort, t) => (sort === 'bw' || t === 't' ? 5 * 60000 : t === 'w' ? 30 * 60000 : LIST_TTL);
     {
       const cur = vidId(VPATH), m = readObj(CSEEN_KEY);
       delete m[cur]; m[cur] = Date.now();
@@ -5544,20 +5549,22 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (ks.length > 40) ks.slice(0, ks.length - 40).forEach(k => delete all[k]);
       writeObj(CMETA_KEY, all);
     }
-    function cachedPages(slug, sort) {
+    function cachedPages(slug, sort, t) {
       const all = readObj(CLIST_KEY), out = [];
       for (const k in all) {
-        const [s0, o0] = k.split('|');
-        if (s0 === slug && o0 === sort && all[k] && Date.now() - all[k].at < LIST_TTL && Array.isArray(all[k].it)) out.push(all[k].it);
+        const [s0, o0, t0] = k.split('|');
+        if (s0 === slug && o0 === sort && t0 === t && all[k] && Date.now() - all[k].at < listTtl(sort, t) && Array.isArray(all[k].it)) out.push(all[k].it);
       }
       return out;
     }
-    async function catPage(slug, o, page) {
-      const sort = SORT[o], key = slug + '|' + sort + '|' + page;
+    const lpOf = (slug, sort, t) => { const l = catMeta(slug).lps; return (l && +l[sort + '|' + t]) || 0; };
+    async function catPage(slug, o, t, page) {
+      const sort = sortOf(o), key = slug + '|' + sort + '|' + t + '|' + page;
       const all = readObj(CLIST_KEY), hit = all[key];
-      if (hit && Date.now() - hit.at < LIST_TTL && Array.isArray(hit.it)) return { it: hit.it, lp: catMeta(slug).lp || 1 };
+      if (hit && Date.now() - hit.at < listTtl(sort, t) && Array.isArray(hit.it)) return { it: hit.it, lp: lpOf(slug, sort, t) || 1 };
       const q = new URLSearchParams();
       q.set('o', sort);
+      if (t !== 'a') q.set('t', t);
       if (page > 1) q.set('page', String(page));
       let r;
       try { r = await siteFetch(location.origin + '/videos/' + slug + '?' + q); } catch (e) { return null; }
@@ -5572,54 +5579,60 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
           if (u.origin === location.origin && u.pathname === '/videos/' + slug) lp = Math.max(lp, Math.min(5000, parseInt(u.searchParams.get('page'), 10) || 1));
         } catch (e) {}
       });
-      lp = Math.max(lp, page);
-      setMeta(slug, { lp, at: Date.now() });
+      if (it.length) lp = Math.max(lp, page);
+      setMeta(slug, { lps: Object.assign({}, catMeta(slug).lps, { [sort + '|' + t]: lp }) });
       const fresh = readObj(CLIST_KEY);
       fresh[key] = { at: Date.now(), it };
       const ks = Object.keys(fresh).sort((a, b) => (fresh[b].at || 0) - (fresh[a].at || 0));
-      ks.slice(8).forEach(k => delete fresh[k]);
+      ks.slice(10).forEach(k => delete fresh[k]);
       writeObj(CLIST_KEY, fresh);
       return { it, lp };
     }
     const pickOne = a => a[Math.floor(Math.random() * a.length)];
-    async function pickCat(cat, o, cur) {
+    async function pickCat(cat, o, t, cur) {
       let m = catMeta(cat.s);
       const fresh = x => x && /^\d{1,10}$/.test(x.id) && videoPath(x.p) && x.id !== cur && !isSeen(x.id, m.since || 0);
+      const restart = t === 'a';
+      const sort = sortOf(o), pk = o + '|' + t;
       if (o === 'rnd') {
-        const known = cachedPages(cat.s, SORT[o]).flat().filter(fresh);
+        const known = cachedPages(cat.s, sort, t).flat().filter(fresh);
         if (known.length) return pickOne(known);
-        let lp = m.lp || 0;
+        let lp = lpOf(cat.s, sort, t);
         for (let k = 0; k < 2; k++) {
           const page = lp > 1 ? 1 + Math.floor(Math.random() * lp) : 1;
-          const res = await catPage(cat.s, o, page);
+          const res = await catPage(cat.s, o, t, page);
           if (!res) return null;
+          if (!res.it.length && page === 1) return null;
           lp = res.lp;
           const f = res.it.filter(fresh);
           if (f.length) return pickOne(f);
           if (lp <= 1) break;
         }
-        if (lp <= 2) {
+        if (lp <= 2 && restart) {
           setMeta(cat.s, { since: Date.now() });
           m = catMeta(cat.s);
-          const res = await catPage(cat.s, o, 1);
+          const res = await catPage(cat.s, o, t, 1);
           const f = res ? res.it.filter(fresh) : [];
           return f.length ? pickOne(f) : null;
         }
         return null;
       }
-      let page = Math.max(1, (m.pg && +m.pg[o]) || 1), wrapped = false;
+      const savePg = n => setMeta(cat.s, { pg: Object.assign({}, catMeta(cat.s).pg, { [pk]: n }) });
+      let page = o === 'bw' ? 1 : Math.max(1, (m.pg && +m.pg[pk]) || 1), wrapped = false;
       for (let k = 0; k < 4; k++) {
-        const res = await catPage(cat.s, o, page);
+        const res = await catPage(cat.s, o, t, page);
         if (!res) return null;
+        if (!res.it.length && page === 1) return null;
         const f = res.it.find(fresh);
-        if (f) { setMeta(cat.s, { pg: Object.assign({}, catMeta(cat.s).pg, { [o]: page }) }); return f; }
+        if (f) { if (o !== 'bw') savePg(page); return f; }
         if (page < res.lp && res.it.length) { page++; continue; }
-        if (wrapped) break;
+        if (wrapped || !restart || o === 'bw') break;
         wrapped = true; page = 1;
-        setMeta(cat.s, { since: Date.now(), pg: Object.assign({}, catMeta(cat.s).pg, { [o]: 1 }) });
+        setMeta(cat.s, { since: Date.now() });
+        savePg(1);
         m = catMeta(cat.s);
       }
-      setMeta(cat.s, { pg: Object.assign({}, catMeta(cat.s).pg, { [o]: page }) });
+      if (o !== 'bw') savePg(page);
       return null;
     }
     function relatedNext(onlyNames) {
@@ -5649,7 +5662,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return best;
     }
     let catNext = null, catBusy = null, catFor = '';
-    const catSig = () => { const c = apCats(); return c.o + ':' + c.c.map(x => x.s).join(','); };
+    const catSig = () => { const c = apCats(); return c.o + ':' + c.t + ':' + c.c.map(x => x.s).join(','); };
     function prepNext() {
       if (catBusy) return catBusy;
       const cfg = apCats();
@@ -5663,7 +5676,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
           else {
             const cur = vidId(VPATH), order = cfg.c.slice().sort(() => Math.random() - 0.5);
             for (const cat of order.slice(0, 3)) {
-              const x = await pickCat(cat, cfg.o, cur);
+              const x = await pickCat(cat, cfg.o, cfg.t, cur);
               if (x) { r = { p: x.p, id: x.id, title: cut(x.t || 'Következő videó', TITLE_MAX), a18: !!x.a18, cat: true, cn: cat.n }; break; }
             }
           }
@@ -5721,8 +5734,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (out.length) writeObj(CATS_KEY, { at: Date.now(), c: out });
       return out.length ? out : Array.isArray(c.c) ? c.c : [];
     }
-    function saveCats(list, o) {
-      store.set(APC_KEY, JSON.stringify({ c: list.slice(0, 12), o }));
+    function saveCats(list, o, t) {
+      store.set(APC_KEY, JSON.stringify({ c: list.slice(0, 12), o, t: t || apCats().t }));
       catChanged();
     }
     function catChanged() {
@@ -5746,6 +5759,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const cfg = apCats(), pinned = new Set(cfg.c.map(x => x.s));
       const sel = h('select', { class: 'vx-csel', 'aria-label': 'Sorrend' },
         Object.keys(APC_ORDERS).map(k => { const o = h('option', { value: k, text: APC_ORDERS[k] }); if (k === cfg.o) o.selected = true; return o; }));
+      const tsel = h('select', { class: 'vx-csel', 'aria-label': 'Idősáv' },
+        Object.keys(APC_TIMES).map(k => { const o = h('option', { value: k, text: APC_TIMES[k] }); if (k === cfg.t) o.selected = true; return o; }));
+      tsel.addEventListener('change', () => { const now = apCats(); saveCats(now.c, now.o, tsel.value); });
       const q = h('input', { class: 'vx-cq', type: 'search', placeholder: 'Kategória keresése', 'aria-label': 'Kategória keresése', autocomplete: 'off' });
       const list = h('div', { class: 'vx-clist', role: 'group', 'aria-label': 'Kategóriák' }, h('div', { class: 'vx-cnote', text: 'Betöltés…' }));
       const note = h('div', { class: 'vx-cnote' });
@@ -5773,7 +5789,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       q.addEventListener('input', draw);
       pop = h('div', { class: 'vx-cpop', role: 'dialog', 'aria-label': 'Automatikus lejátszás kategóriái' },
         h('div', { class: 'vx-chead' }, h('span', { text: 'Automatikus lejátszás innen' }), h('button', { type: 'button', class: 'vx-cx', 'aria-label': 'Bezárás', text: '×', onclick: closePop })),
-        sel, q, list, note,
+        h('div', { class: 'vx-crow' }, sel, tsel), q, list, note,
         h('div', { class: 'vx-cfoot' }, h('button', { type: 'button', text: 'Összes kategória', onclick: () => { saveCats([], apCats().o); paintNote(); draw(); } })));
       ['click', 'dblclick', 'pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(ev => pop.addEventListener(ev, e => e.stopPropagation(), { passive: ev === 'touchstart' || ev === 'wheel' }));
       ['keydown', 'keyup', 'keypress'].forEach(ev => pop.addEventListener(ev, e => { if (ev === 'keydown' && e.key === 'Escape') { closePop(); catBtn.focus(); } e.stopPropagation(); }));
@@ -5883,6 +5899,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-cx{border:0;background:none;color:#bbb;font:20px/1 inherit;cursor:pointer;padding:0 2px}
 .vx-cx:hover{color:#fff}
 .vx-csel,.vx-cq{width:100%;box-sizing:border-box;border:1px solid #444;border-radius:4px;background:#222;color:#fff;padding:5px 7px;font:13px/1.3 inherit;font-family:inherit}
+.vx-crow{display:flex;gap:6px}
+.vx-crow .vx-csel{flex:1;min-width:0}
 .vx-clist{flex:1;min-height:60px;overflow:auto;display:flex;flex-direction:column;gap:1px}
 .vx-copt{display:flex;align-items:center;gap:8px;padding:4px 4px;border-radius:4px;cursor:pointer;font-size:13px}
 .vx-copt:hover{background:rgba(255,255,255,.08)}
