@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.50
+// @version      1.51
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.50';
+  const SCRIPT_VERSION = '1.51';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -3836,7 +3836,12 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const lockActive = () => !!(locked && !isHost && room && isLead() && VPATH && roomV && sameVideo(VPATH, roomV));
   const LOCK_PRESS = '.timeline-container, .play-pause-btn, .ytp-play-button, .speed-btn';
   const LOCK_CLICK = LOCK_PRESS + ', .playfade, .pausefade, video';
-  const fromUs = e => typeof e.composedPath === 'function' && e.composedPath().includes(host);
+  const OUR_LIGHT = '.vx-cpop, .vx-next, .vx-ap, .vx-cat, .vx-nx';
+  const fromUs = e => {
+    if (typeof e.composedPath === 'function' && e.composedPath().includes(host)) return true;
+    const t = e.target && e.target.closest ? e.target : null, a = document.activeElement;
+    return !!((t && t.closest(OUR_LIGHT)) || (e.type === 'keydown' && a && a.closest && a.closest(OUR_LIGHT)));
+  };
   function blockPointer(e) {
     if (!lockActive() || fromUs(e) || !e.target || !e.target.closest) return;
     const sel = (e.type === 'click' || e.type === 'dblclick') ? LOCK_CLICK : LOCK_PRESS;
@@ -5550,9 +5555,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       writeObj(CMETA_KEY, all);
     }
     const listTtl = (sort, t) => (sort === 'bw' || t === 't' ? 5 * 60000 : t === 'w' ? 30 * 60000 : LIST_TTL);
-    const pageMem = readObj(CPAGE_KEY);
+    let pageMemO = null;
+    const pages = () => pageMemO || (pageMemO = readObj(CPAGE_KEY));
     let pageSaveT = null;
     function savePages() {
+      const pageMem = pages();
       clearTimeout(pageSaveT);
       pageSaveT = setTimeout(() => {
         const ks = Object.keys(pageMem).sort((a, b) => (pageMem[b].at || 0) - (pageMem[a].at || 0));
@@ -5561,7 +5568,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       }, 400);
     }
     async function fetchPage(slug, sort, t, page) {
-      const key = slug + '|' + sort + '|' + t + '|' + page, hit = pageMem[key];
+      const pageMem = pages(), key = slug + '|' + sort + '|' + t + '|' + page, hit = pageMem[key];
       if (hit && Date.now() - hit.at < listTtl(sort, t) && Array.isArray(hit.it)) return hit;
       const q = new URLSearchParams();
       q.set('o', sort);
@@ -5730,7 +5737,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const add = rec.it.filter(x => !have.has(x.id)).map(tag(s, page));
         for (let i = add.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [add[i], add[j]] = [add[j], add[i]]; }
         p.rnd.items.push(...add);
-        if (p.rnd.items.length > 400) p.rnd.items = p.rnd.items.filter(freshFor(vidId(VPATH))).slice(-400);
+        if (p.rnd.items.length > 200) p.rnd.items = p.rnd.items.filter(freshFor(vidId(VPATH))).slice(0, 200);
         p.rnd.at = Date.now();
         if (done.length >= rec.lp) s.done = true;
         writeObj(RND_KEY, p.rnd);
@@ -5838,7 +5845,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const head = list && list[0];
         const r = head ? asNext(head) : (() => { const f = relatedNext(); return f ? Object.assign(f, { fb: true }) : null; })();
         catNext = r; catFor = sig;
-        if (nextBtn) nextBtn.style.display = nextVideo() ? '' : 'none';
+        if (nextBtn) nextBtn.style.display = showNx() ? '' : 'none';
         planChanged();
         return r;
       });
@@ -5848,6 +5855,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return job;
     }
     const catBusy = () => !!planJob;
+    const showNx = () => !!(nextVideo() || (apCats().c.length && canSwitch()));
     function nextVideo() {
       const fromQ = room && qNext();
       if (fromQ) return { p: fromQ.p, id: fromQ.id, title: fromQ.t, q: true, s: fromQ.s, a18: fromQ.a18 };
@@ -5905,7 +5913,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     function catChanged() {
       catNext = null; catFor = '';
       paintCat();
-      if (nextBtn) nextBtn.style.display = nextVideo() ? '' : 'none';
+      if (nextBtn) nextBtn.style.display = showNx() ? '' : 'none';
       if (room && isHost) announce();
       drawHost();
       if (!apCats().c.length) { plan = null; planChanged(); return; }
@@ -6076,7 +6084,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       let n = nextVideo();
       if (!n && !catWait && vc && !card && wantsNext() && canSwitch() && apCats().c.length && !(room && qNext())) {
         catWait = true;
-        prepNext().then(() => { catWait = false; const v = getVideo(); if (v && v.ended) countdown(); });
+        prepNext().catch(() => null).then(() => { catWait = false; const v = getVideo(); if (v && v.ended && nextVideo()) countdown(); });
         return;
       }
       if (!vc || !n || card || !wantsNext() || !canSwitch()) return;
@@ -6164,6 +6172,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-cfoot button{flex:1;border:0;border-radius:4px;padding:6px;font:700 12px/1.2 inherit;font-family:inherit;color:#fff;background:rgba(255,255,255,.16);cursor:pointer}
 .vx-cfoot button:hover{background:rgba(255,255,255,.26)}
 .video-container.vx-tiny .vx-cat{width:26px}
+.video-container.vx-narrow .vx-cpop{bottom:52px;max-height:calc(100% - 58px);padding:8px;gap:6px}
+.video-container.vx-narrow .vx-crow{flex-wrap:wrap}
+.video-container.vx-narrow .vx-crow .vx-csel{min-width:130px}
 .vx-tabs{display:flex;gap:4px;border-bottom:1px solid #333}
 .vx-tab{display:flex;align-items:center;gap:6px;border:0;background:none;color:#aaa;padding:6px 8px;margin-bottom:-1px;border-bottom:2px solid transparent;font:700 13px/1.2 inherit;font-family:inherit;cursor:pointer}
 .vx-tab svg{width:16px;height:16px;display:block}
@@ -6193,7 +6204,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       apKnob = h('span', { class: 'vx-knob' });
       apTip = h('span', { class: 'vx-tip' });
       apBtn = h('button', { type: 'button', class: 'vx-ap', role: 'switch', 'aria-label': 'Automatikus lejátszás',
-        onclick: e => { e.stopPropagation(); refocus(); store.set(AP_KEY, isOn() ? '0' : '1'); paint(); if (room && isHost) announce(); drawHost(); if (!isOn()) stop(); else { const v = getVideo(); if (v && v.ended) countdown(); } } },
+        onclick: e => { e.stopPropagation(); refocus(); store.set(AP_KEY, isOn() ? '0' : '1'); paint(); if (room && isHost) announce(); drawHost(); if (isOn() && apCats().c.length && canSwitch()) prepNext(); if (!isOn()) stop(); else { const v = getVideo(); if (v && v.ended) countdown(); } } },
         h('span', { class: 'vx-track' }, apKnob), apTip);
       catTip = h('span', { class: 'vx-tip' });
       catBtn = h('button', { type: 'button', class: 'vx-cat', 'aria-label': 'Automatikus lejátszás beállításai', 'aria-haspopup': 'dialog',
@@ -6205,7 +6216,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (right) right.before(apBtn); else ctr.append(apBtn);
       apBtn.after(catBtn);
       paintCat();
-      nextBtn.style.display = nextVideo() ? '' : 'none';
+      nextBtn.style.display = showNx() ? '' : 'none';
       paint();
       const vc = ctr.closest('.video-container');
       const fit = () => { const w = vc.getBoundingClientRect().width; vc.classList.toggle('vx-narrow', w < 420); vc.classList.toggle('vx-tiny', w < 330); };
@@ -6238,7 +6249,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (e.key === AP_KEY) { paint(); if (!isOn()) stop(); if (room && isHost) announce(); drawHost(); }
       if (e.key === APC_KEY) catChanged();
     });
-    setTimeout(() => { if (apCats().c.length && canSwitch()) prepNext(); }, 5000);
+    setTimeout(() => { if (apCats().c.length && canSwitch() && isOn()) prepNext(); }, 5000);
   })();
 
   (async function init() {
