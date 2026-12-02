@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.51
+// @version      1.52
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.51';
+  const SCRIPT_VERSION = '1.52';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -382,6 +382,7 @@
   }
   function consume(k) { if (expect[k] > 0) { expect[k] = 0; return true; } return false; }
   let unread = 0, panelOpen = false, navigating = false;
+  let editing = null, editDraft = '';
   const members = new Map();
   const ownTabs = new Set();
 
@@ -650,6 +651,7 @@
     hostRec = null; hostConfirmed = false; hostGoneSince = 0; hostByeAt = 0; isHost = false; adoptHost = false; justMigrated = false;
     bans = []; bansV = 0; locked = false; lockV = 0; fileMode = 0;
     lastState = null; roomName = ''; stateSeen = false; roomClock = null; roomVidC = ''; roomVidAt = 0;
+    if (editing) stopEdit(true);
     roomKey = null; roomTopic = ''; leaving = false; settleUntil = 0; hostSince = 0; connects = 0; lostAt = 0; outage = 0; hostInherited = false;
   }
 
@@ -1352,7 +1354,7 @@
       if (times.length >= 8) return;
       times.push(now); chatRate.set(s, times);
       if (chatRate.size > 200) chatRate.clear();
-      addChat(m, s === cid, txt);
+      addChat(m, s === cid, txt, s);
     }
     else if (sub === 'h') onHistory(m.list).catch(() => {});
     else if (sub === 'f' || (sub.startsWith('f/') && m.f === sub.slice(2))) onChunk(m, s);
@@ -2719,6 +2721,17 @@ button.fdl{border:0;cursor:pointer}
 .bubble{padding:8px 12px;border-radius:6px;border-bottom-left-radius:2px;background:var(--s2);color:var(--tx);
   font:400 14.5px/1.45 var(--body);word-break:break-word;white-space:pre-wrap}
 .msg.cont{margin-top:-7px}
+.msg{position:relative}
+.msg .edb{position:absolute;bottom:2px;left:-28px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:4px;background:var(--s2);color:var(--mu);cursor:pointer;opacity:0;transition:opacity .12s}
+.msg .edb .bi{width:12px;height:12px}
+.msg:hover .edb,.msg .edb:focus-visible{opacity:1}
+.msg .edb:hover{color:var(--tx);background:var(--nav)}
+@media (hover:none){.msg .edb{opacity:.55}}
+.msg.editing .bubble{outline:2px solid var(--nav);outline-offset:1px}
+.edtag{margin-left:6px;font-size:10px;opacity:.6;font-style:italic;white-space:nowrap}
+.bubble.smiley .edtag{display:block;margin:2px 0 0}
+.edline{font-size:10px;margin:2px 4px 0}
+.edbar>.bi{font-size:13px;color:var(--nav)}
 .msg.cont:not(.me) .bubble{border-top-left-radius:2px}
 .msg.me.cont .bubble{border-top-right-radius:2px}
 .me .bubble{background:var(--mine);color:#fff;border-bottom-left-radius:6px;border-bottom-right-radius:2px}
@@ -2881,6 +2894,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     'pg-forum6': ['0 0 16 16', '<path d="m10.79 12.912-1.614-1.615a3.5 3.5 0 0 1-4.474-4.474l-2.06-2.06C.938 6.278 0 8 0 8s3 5.5 8 5.5a7.029 7.029 0 0 0 2.79-.588zM5.21 3.088A7.028 7.028 0 0 1 8 2.5c5 0 8 5.5 8 5.5s-.939 1.721-2.641 3.238l-2.062-2.062a3.5 3.5 0 0 0-4.474-4.474L5.21 3.089z"/><path d="M5.525 7.646a2.5 2.5 0 0 0 2.829 2.829l-2.83-2.829zm4.95.708-2.829-2.83a2.5 2.5 0 0 1 2.829 2.829zm3.171 6-12-12 .708-.708 12 12-.708.708z"/>'],
     'arrow-down': '<path fill-rule="evenodd" d="M8 1a.5.5 0 0 1 .5.5v11.793l3.146-3.147a.5.5 0 0 1 .708.708l-4 4a.5.5 0 0 1-.708 0l-4-4a.5.5 0 0 1 .708-.708L7.5 13.293V1.5A.5.5 0 0 1 8 1"/>',
     'arrow-up': '<path fill-rule="evenodd" d="M8 15a.5.5 0 0 0 .5-.5V2.707l3.146 3.147a.5.5 0 0 0 .708-.708l-4-4a.5.5 0 0 0-.708 0l-4 4a.5.5 0 1 0 .708.708L7.5 2.707V14.5a.5.5 0 0 0 .5.5"/>',
+    'pencil': '<path d="M12.854.146a.5.5 0 0 0-.707 0L10.5 1.793 14.207 5.5l1.647-1.646a.5.5 0 0 0 0-.708zm.646 6.061L9.793 2.5 3.293 9H3.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.207zm-7.468 7.468A.5.5 0 0 1 6 13.5V13h-.5a.5.5 0 0 1-.5-.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.5-.5V10h-.5a.5.5 0 0 1-.175-.032l-.179.178a.5.5 0 0 0-.11.168l-2 5a.5.5 0 0 0 .65.65l5-2a.5.5 0 0 0 .168-.11z"/>',
     'x-lg': '<path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z"/>',
     'send-fill': '<path d="M15.964.686a.5.5 0 0 0-.65-.65L.767 5.855H.766l-.452.18a.5.5 0 0 0-.082.887l.41.26.001.002 4.995 3.178 3.178 4.995.002.002.26.41a.5.5 0 0 0 .886-.083zm-1.833 1.89L6.637 10.07l-.215-.338a.5.5 0 0 0-.154-.154l-.338-.215 7.494-7.494 1.178-.471z"/>',
     'emoji-smile': '<path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/><path d="M4.285 9.567a.5.5 0 0 1 .683.183A3.5 3.5 0 0 0 8 11.5a3.5 3.5 0 0 0 3.032-1.75.5.5 0 1 1 .866.5A4.5 4.5 0 0 1 8 12.5a4.5 4.5 0 0 1-3.898-2.25.5.5 0 0 1 .183-.683M7 6.5C7 7.328 6.552 8 6 8s-1-.672-1-1.5S5.448 5 6 5s1 .672 1 1.5m4 0c0 .828-.448 1.5-1 1.5s-1-.672-1-1.5S9.448 5 10 5s1 .672 1 1.5"/>',
@@ -3299,7 +3313,15 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     'data-ph': 'Írj üzenetet…', enterkeyhint: 'send', spellcheck: 'true' });
   const shake = () => { inputEl.classList.remove('slow'); void inputEl.offsetWidth; inputEl.classList.add('slow'); };
   const readableUrls = t => t.replace(URL_RE, u => { try { const d = decodeURI(u); return d.length < u.length && !/[\s<>"'`]/.test(d) && !CHAT_CTRL.test(d) ? d : u; } catch (e) { return u; } });
-  const chatEd = richEditor(inputEl, { ...CHAT_OPT, onEnter: () => sendChat(), onErr: shake, onFiles: fl => stageFiles(fl), mapPaste: readableUrls });
+  const chatEd = richEditor(inputEl, { ...CHAT_OPT, onEnter: () => sendChat(), onErr: shake, onFiles: fl => stageFiles(fl), mapPaste: readableUrls,
+    onEscape: () => { if (editing) stopEdit(true); },
+    onKey: e => {
+      if (e.key !== 'ArrowUp' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || editing || pendingFile || chatEd.value().trim()) return false;
+      const r = [...chatLog].reverse().find(canEdit);
+      if (!r) return false;
+      startEdit(r);
+      return true;
+    } });
   const epanel = h('div', { class: 'epanel' },
     h('div', { class: 'ehead' }, h('span', { text: 'Smiley-k' }),
       btn('x', 'x-lg', '', { 'aria-label': 'Smiley-k bezárása', onclick: () => toggleEmoji(false) })),
@@ -3311,10 +3333,12 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const attInput = h('input', { type: 'file', hidden: 'hidden', tabindex: '-1' });
   attInput.addEventListener('change', () => { if (attInput.files && attInput.files.length) stageFiles(attInput.files); attInput.value = ''; });
   const attBox = h('div', { class: 'att', hidden: 'hidden' });
+  const editBar = h('div', { class: 'att edbar', hidden: 'hidden' }, icon('pencil'), h('span', { class: 'attname', text: 'Üzenet szerkesztése · Esc: mégse' }),
+    btn('x attx', 'x-lg', '', { 'aria-label': 'Szerkesztés megszakítása', onclick: () => stopEdit(true) }));
   const attBtn = btn('x attb', 'paperclip', '', { title: 'Kép vagy fájl küldése', 'aria-label': 'Kép vagy fájl küldése', onclick: () => attInput.click() });
   const chatEl = h('div', { role: 'tabpanel', style: 'display:flex;flex-direction:column;flex:1 1 0;min-height:0' },
     msgsEl,
-    h('div', { class: 'ctools' }, chatEd.tools, attBox, attBtn, attInput),
+    h('div', { class: 'ctools' }, chatEd.tools, attBox, editBar, attBtn, attInput),
     h('div', { class: 'composer' }, etoggle, inputEl, btn('send', 'send-fill', '', { 'aria-label': 'Küldés', onclick: sendChat })));
 
   const hasFiles = e => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
@@ -3622,6 +3646,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     document.addEventListener('selectionchange', onSelChange);
     field.addEventListener('keydown', e => {
       const k = (e.key || '').toLowerCase(), mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (!e.isComposing && o.onKey && o.onKey(e)) { e.preventDefault(); if (o.stopKeys) e.stopPropagation(); return; }
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (o.onEnter) o.onEnter(); }
       else if (e.key === 'Escape' && o.onEscape) { e.preventDefault(); o.onEscape(); }
       else if (mod && e.shiftKey && k === 'x') { e.preventDefault(); toggle(8); }
@@ -4359,7 +4384,9 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const text = r.e && SMILEY_SET.has(r.e) ? '[s:' + r.e + ']' : (r.mf || r.m);
     const me = r.me || (r.c && r.c === cid);
     const tm = r.ts ? new Date(r.ts).toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' }) : (r.tm || '');
-    return h('div', { class: 'msg' + (me ? ' me' : '') + (cont ? ' cont' : '') },
+    const editable = canEdit(r);
+    return h('div', { class: 'msg' + (me ? ' me' : '') + (cont ? ' cont' : '') + (editing === r ? ' editing' : '') },
+      editable && editing !== r ? h('button', { type: 'button', class: 'edb', title: 'Szerkesztés', 'aria-label': 'Üzenet szerkesztése', onclick: () => startEdit(r) }, icon('pencil')) : null,
       cont ? null : h('div', { class: 'who' },
         me ? null : avatarEl(r.n, r.ui, 'xs'),
         me ? null : h('b', { title: clean(r.n), text: clean(r.n) }),
@@ -4382,8 +4409,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       plain = false;
     }
     const out = [];
-    if (body) out.push(h('div', { class: 'bubble' + (onlySmileys(body) ? ' smiley' : ''), title: tm }, richParts(body, r.v, plain)));
+    const edTag = () => h('span', { class: 'edtag', title: 'Szerkesztve: ' + new Date(r.ed).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), text: 'szerkesztve' });
+    if (body) out.push(h('div', { class: 'bubble' + (onlySmileys(body) ? ' smiley' : ''), title: tm }, richParts(body, r.v, plain), r.ed ? edTag() : null));
     if (ei) { if (!body) ei.node.title = tm; out.push(ei.node); }
+    if (r.ed && !body) out.push(h('div', { class: 'edline' }, edTag()));
     return out;
   }
 
@@ -4641,17 +4670,34 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       c: typeof msg.c === 'string' ? msg.c.slice(0, 20) : null,
       n: cleanName(msg.n), m, ui: validUi(msg.ui), mf: chatFmt(typeof msg.mf2 === 'string' ? msg.mf2 : msg.mf),
       v: typeof msg.v === 'string' && /^\d{1,10}$/.test(msg.v) ? msg.v : undefined,
-      fi: cleanFi(msg.fi)
+      fi: cleanFi(msg.fi),
+      ed: okVer(msg.ed) && !msg.fi ? Math.min(msg.ed, Date.now()) : undefined
     };
   }
 
-  function addChat(msg, mine, w) {
+  function applyEdit(old, nr, w) {
+    if (!old || old.s || old.fi || nr.fi || !nr.ed || nr.ed <= (old.ed || 0)) return false;
+    old.m = nr.m; old.mf = nr.mf; old.ed = nr.ed;
+    if (w) old.w = w;
+    saveLog();
+    redrawChat();
+    return true;
+  }
+  function redrawChat() {
+    const keep = stick, top = msgsEl.scrollTop;
+    renderChat();
+    if (!keep) { stick = false; msgsEl.scrollTop = top; }
+  }
+  function addChat(msg, mine, w, signer) {
     const r = chatRec(msg);
     if (!r) return null;
     if (r.fi && !mine && !fileAllowedFrom(typeof msg.c === 'string' ? msg.c : '')) delete r.fi;
     if (mine) r.c = cid;
     const k = seenKey(r);
-    if (seenIds.has(k)) return null;
+    if (seenIds.has(k)) {
+      if (r.ed && signer && r.c === signer) applyEdit(chatLog.find(x => !x.s && x.c === signer && x.id === r.id), r, w);
+      return null;
+    }
     seenIds.add(k);
     if (seenIds.size > 3000) { seenIds.clear(); chatLog.forEach(x => { if (x.id) seenIds.add(seenKey(x)); }); seenIds.add(k); }
     if (w) r.w = w;
@@ -4765,7 +4811,18 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       let pre;
       try { pre = JSON.parse(w.slice(0, w.lastIndexOf('\n'))); } catch (e) { continue; }
       if (!pre || typeof pre.mid !== 'string') continue;
-      if (seenIds.has(String(pre.c).slice(0, 20) + '/' + pre.mid.slice(0, 40))) { histOk = true; continue; }
+      const pk = String(pre.c).slice(0, 20) + '/' + pre.mid.slice(0, 40);
+      if (seenIds.has(pk)) {
+        histOk = true;
+        const old = chatLog.find(x => !x.s && seenKey(x) === pk);
+        if (!old || !okVer(pre.ed) || pre.ed <= (old.ed || 0)) continue;
+        const me = await unwire(w, 'm');
+        if (key !== roomKey) return;
+        if (!me || me.k !== 'chat' || me.c !== me._s || me.c !== old.c || isBanned(me._s, me.n, false)) continue;
+        const nr = chatRec(me);
+        if (nr && nr.id === old.id) { old.m = nr.m; old.mf = nr.mf; old.ed = nr.ed; old.w = w; added = true; }
+        continue;
+      }
       const m = await unwire(w, 'm');
       if (key !== roomKey) return;
       if (!m || m.k !== 'chat' || m.c !== m._s || isBanned(m._s, m.n, false)) continue;
@@ -4804,7 +4861,54 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (m.to === sid) onHistory(m.list).catch(() => {});
   }
 
+  const canEdit = r => !!(r && !r.s && !r.fi && r.c === cid && room);
+  function startEdit(r) {
+    if (!canEdit(r)) return;
+    if (pendingFile) { showToast([icon('exclamation-circle'), h('span', { text: ' Előbb küldd el vagy vedd ki a csatolmányt' })], 2200, ''); return; }
+    if (!editing) editDraft = chatEd.value();
+    editing = r;
+    chatEd.set(r.mf || r.m);
+    editBar.hidden = false; attBtn.hidden = true;
+    inputEl.dataset.ph = 'Üzenet szerkesztése…';
+    redrawChat();
+    chatEd.focus();
+  }
+  function stopEdit(restore) {
+    if (!editing) return;
+    editing = null;
+    chatEd.set(restore ? editDraft : '');
+    editDraft = '';
+    editBar.hidden = true; attBtn.hidden = false;
+    inputEl.dataset.ph = 'Írj üzenetet…';
+    redrawChat();
+  }
+  function sendEdit(r, val) {
+    const us = richUnits(codesToSmileys(val), CHAT_OPT);
+    const text = noteString(us, true).slice(0, MSG_MAX), fmt = us.some(u => u.f & 7) ? fmtUpTo(us, 7) : undefined, fmt2 = us.some(u => u.f & 8) ? noteString(us) : undefined;
+    if (!text.trim()) return 'empty';
+    if (noteString(us) === (r.mf || r.m)) return true;
+    if (!room || !canEdit(r)) return false;
+    const now = Date.now();
+    sendTimes = sendTimes.filter(t => now - t < 4000);
+    if (sendTimes.length >= 5) { shake(); return false; }
+    sendTimes.push(now);
+    const msg = { id: sid, c: cid, k: 'chat', mid: r.id, ts: r.ts, ed: Math.max(now, (r.ed || 0) + 1), n: shown(), ui: myUi, m: text, mf: fmt, mf2: fmt2, v: r.v };
+    const nr = chatRec(msg);
+    if (!nr) return false;
+    r.m = nr.m; r.mf = nr.mf; r.ed = nr.ed;
+    saveLog();
+    publish('m', msg, false, w => { r.w = w; saveLog(); });
+    clearTimeout(histPubTimer);
+    histPubTimer = setTimeout(publishHistory, 2500);
+    return true;
+  }
   function sendChat() {
+    if (editing) {
+      const r = editing, res = sendEdit(r, chatEd.value());
+      if (res === 'empty') { shake(); showToast([icon('exclamation-circle'), h('span', { text: ' Üres üzenetre nem lehet szerkeszteni – Esc: mégse' })], 2200, ''); return; }
+      if (res) stopEdit(true);
+      return;
+    }
     if (pendingFile && room && !canSendFiles()) { pendingFile = null; paintAtt(); showToast([icon('exclamation-circle'), h('span', { text: noFilesMsg() })], 2400, ''); return; }
     if (pendingFile && room && !sendBudget(pendingFile.blob.size)) { shake(); showToast([icon('exclamation-circle'), h('span', { text: ' Most túl sok fájlt küldtél – várj egy percet' })], 2600, ''); return; }
     if (pendingFile && room) {
