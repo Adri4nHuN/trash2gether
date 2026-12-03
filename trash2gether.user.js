@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.53
+// @version      1.54
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.53';
+  const SCRIPT_VERSION = '1.54';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -172,8 +172,8 @@
   }
   function scanThumbs(root) {
     try {
-      root.querySelectorAll('a[href*="/video/"] img[src*="/media/videos/tmb/"]').forEach(im => {
-        const m = /\/media\/videos\/tmb\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(im.getAttribute('src') || '');
+      root.querySelectorAll('a[href*="/video/"] img[src*="/media/videos/tmb"]').forEach(im => {
+        const m = /\/media\/videos\/tmb\d{0,3}\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(im.getAttribute('src') || '');
         const a = im.closest('a');
         if (m && a && vidId(new URL(a.getAttribute('href'), location.origin).pathname) === m[1]) noteThumb(m[1], m[2]);
       });
@@ -194,7 +194,30 @@
     return { c: list, o: has(APC_ORDERS, o) ? o : 'rnd', t: c && has(APC_TIMES, c.t) ? c.t : 'a' };
   }
   const apCatLabel = () => { const c = apCats(); return c.c.length ? c.c.map(x => x.n).join(', ') + (c.t === 't' ? ' (mai)' : c.t === 'w' ? ' (heti)' : c.t === 'm' ? ' (havi)' : '') : ''; };
-  const tmbUrl = id => location.origin + '/media/videos/tmb/' + id + '/' + (thumbPick[id] || 'default.jpg');
+  const tmbDir = id => { const i = Math.floor((+id - 1) / 32000); return location.origin + '/media/videos/tmb' + (i > 0 ? i : '') + '/' + id + '/'; };
+  const tmbUrl = id => tmbDir(id) + (thumbPick[id] || 'default.jpg');
+  function hoverClip(wrap, id, isA18) {
+    let t = null, v = null;
+    const off = () => { clearTimeout(t); t = null; if (v) { v.pause(); v.remove(); v = null; } };
+    wrap.addEventListener('mouseenter', () => {
+      if (v || t || !/^\d{1,10}$/.test(id) || (isA18 && isA18())) return;
+      t = setTimeout(() => {
+        t = null;
+        if (!wrap.isConnected) return;
+        v = document.createElement('video');
+        v.className = 'hclip';
+        v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+        v.setAttribute('aria-hidden', 'true');
+        ['webm', 'mp4'].forEach(x => { const so = document.createElement('source'); so.type = 'video/' + x; so.src = tmbDir(id) + 'video.' + x; v.appendChild(so); });
+        const last = v.lastChild;
+        last.addEventListener('error', off);
+        wrap.appendChild(v);
+        const pr = v.play();
+        if (pr && pr.catch) pr.catch(() => {});
+      }, 350);
+    });
+    wrap.addEventListener('mouseleave', off);
+  }
   function isFlat(im) {
     try {
       const c = document.createElement('canvas'); c.width = 16; c.height = 9;
@@ -219,7 +242,7 @@
             const f = cand[k++], t = new Image();
             t.onload = () => { if (isFlat(t)) next(); else res(f); };
             t.onerror = next;
-            t.src = location.origin + '/media/videos/tmb/' + id + '/' + f;
+            t.src = tmbDir(id) + f;
           };
           next();
         });
@@ -247,7 +270,7 @@
       if (wait > 0) await sleep(wait);
       headLast = Date.now();
       try {
-        const r = await fetch(location.origin + '/media/videos/tmb/' + id + '/1.jpg', { method: 'HEAD', credentials: 'same-origin' });
+        const r = await fetch(tmbDir(id) + '1.jpg', { method: 'HEAD', credentials: 'same-origin' });
         if (!r.ok) return null;
         const t = Date.parse(r.headers.get('last-modified') || '');
         return isFinite(t) ? t : null;
@@ -2561,7 +2584,8 @@ header .x.off{opacity:.5}
 .a18{filter:blur(6px);clip-path:inset(0 round 5px)}
 .qthumb{width:64px;height:36px;object-fit:cover;border-radius:0;flex:none;background:var(--s2)}
 .qtw{position:relative;flex:none;display:block;width:64px;height:36px;line-height:0}
-.wbar{position:absolute;left:0;bottom:0;height:3px;max-width:100%;background:#2c90ff;pointer-events:none}
+.wbar{position:absolute;left:0;bottom:0;height:3px;max-width:100%;background:#2c90ff;pointer-events:none;z-index:2}
+.qtw .hclip{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;pointer-events:none;background:#000}
 .qinfo{min-width:0;flex:1;text-decoration:none;color:inherit}
 .qlist .qrow.now{border:2px solid var(--hi);border-radius:4px;padding:6px;margin:4px 0;background:color-mix(in srgb,var(--hi) 10%,transparent)}
 .qpend{margin:6px 0 2px;padding:6px 8px 2px;border:1px dashed var(--hi);border-radius:6px;background:color-mix(in srgb,var(--hi) 6%,transparent)}
@@ -3149,7 +3173,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (!id || got.has(id)) continue;
       got.add(id);
       const img = box.querySelector('img'), tm = box.querySelector('.time');
-      const tp = img && /\/media\/videos\/tmb\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(img.getAttribute('src') || '');
+      const tp = img && /\/media\/videos\/tmb\d{0,3}\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(img.getAttribute('src') || '');
       if (tp && tp[1] === id) noteThumb(id, tp[2]);
       const vl = box.closest('.videolist'), vw = vl && vl.querySelector('.content-views');
       const vn = vw ? parseInt((/\d+/.exec(vw.textContent) || [''])[0], 10) : NaN;
@@ -3238,7 +3262,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     return bar;
   }
   setInterval(() => { if (!document.hidden && host.isConnected) shadow.querySelectorAll('.wbar').forEach(paintBar); }, 4000);
-  function thumbWrap(img, id, d) { return h('span', { class: 'qtw' }, img, wbar(id, d)); }
+  function thumbWrap(img, id, d) { const w = h('span', { class: 'qtw' }, img, wbar(id, d)); hoverClip(w, id, () => img.classList.contains('a18')); return w; }
   function qRow(it, mode, idx) {
     const img = fixThumb(h('img', { class: 'qthumb' + (isA18(it.id, it) ? ' a18' : ''), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': it.id, src: tmbUrl(it.id) }));
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
@@ -3939,11 +3963,16 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   const pageStyle = document.createElement('style');
   pageStyle.textContent = 'html.vx-lock .timeline-container,html.vx-lock .play-pause-btn,html.vx-lock .ytp-play-button,html.vx-lock .speed-btn{cursor:not-allowed!important;opacity:.4}';
   document.head.appendChild(pageStyle);
-  function updateLockUi() { document.documentElement.classList.toggle('vx-lock', lockActive()); }
+  function updateLockUi() { document.documentElement.classList.toggle('vx-lock', lockActive()); document.documentElement.classList.toggle('vx-room', !!room); }
   (function siteFixes() {
     const st = document.createElement('style');
     st.textContent = '.vx-seen{position:absolute;top:4px;left:4px;z-index:2;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.75);color:#fff;font:600 11px/1.5 "Noto Sans",system-ui,sans-serif;pointer-events:none}'
-      + '.vx-mnote{margin:0 0 14px;padding:10px 12px;border-radius:4px;background:#202124;color:#ddd;font:14px/1.4 "Noto Sans",system-ui,sans-serif}';
+      + '.vx-mnote{margin:0 0 14px;padding:10px 12px;border-radius:4px;background:#202124;color:#ddd;font:14px/1.4 "Noto Sans",system-ui,sans-serif}'
+      + '.vx-qadd{position:absolute;top:4px;right:4px;z-index:4;display:none;align-items:center;justify-content:center;gap:4px;height:26px;min-width:26px;padding:0 7px;border:0;border-radius:4px;background:rgba(0,0,0,.78);color:#fff;font:700 12px/1 "Noto Sans",system-ui,sans-serif;cursor:pointer}'
+      + '.vx-qadd:hover{background:#5d36bc}.vx-qadd.done{background:#2c90ff}html.vx-room .thumb-overlay:hover .vx-qadd,html.vx-room .vx-qadd.done,html.vx-room .vx-qadd:focus-visible{display:flex}'
+      + '@media (hover:none){html.vx-room .vx-qadd{display:flex;opacity:.85}}'
+      + '.vx-more{grid-column:1/-1;width:100%;margin:10px 0;text-align:center;color:#aaa;font:14px/1.4 "Noto Sans",system-ui,sans-serif}'
+      + '.vx-osd{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:8;padding:4px 10px;border-radius:4px;background:rgba(0,0,0,.75);color:#fff;font:700 14px/1.4 "Noto Sans",system-ui,sans-serif;pointer-events:none;transition:opacity .25s}';
     document.head.appendChild(st);
     const done = new WeakSet();
     const readSeen = () => { try { const m = JSON.parse(store.get(CSEEN_KEY) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (e) { return {}; } };
@@ -3953,10 +3982,33 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (!a) return '';
       try { const u = new URL(a.getAttribute('href'), location.origin); return u.origin === location.origin ? vidId(u.pathname) || '' : ''; } catch (e) { return ''; }
     };
+    function itemOf(ov, img, id) {
+      const a = ov.closest('a[href]'), box = ov.closest('.videolist, .related-video') || ov.parentElement;
+      let p = null;
+      try { p = videoPath(new URL(a.getAttribute('href'), location.origin).pathname); } catch (e) {}
+      const tEl = box && box.querySelector('.content-title, .content-info a');
+      const tm = ov.querySelector('.time');
+      const t = clean(((img.getAttribute('title') || img.getAttribute('alt') || (tEl && tEl.textContent) || 'Videó')).replace(/\s+/g, ' ').trim(), TITLE_MAX) || 'Videó';
+      return p ? qItem({ id, p, t, d: parseDur(tm ? tm.textContent : ''), a18: img.classList.contains('BLURTHIS') ? 1 : undefined }) : null;
+    }
+    function addBtn(ov, img, id) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'vx-qadd'; b.textContent = '+'; b.title = 'A szoba listájához'; b.setAttribute('aria-label', 'A szoba listájához');
+      const stop = e => { e.preventDefault(); e.stopPropagation(); };
+      ['pointerdown', 'mousedown', 'mouseup', 'touchstart'].forEach(ev => b.addEventListener(ev, e => e.stopPropagation(), { passive: ev === 'touchstart' }));
+      b.addEventListener('click', e => {
+        stop(e);
+        if (!room) return;
+        const it = itemOf(ov, img, id);
+        if (!it) return;
+        if (suggest(it) || inQueue(id)) { b.classList.add('done'); b.textContent = '✓'; setTimeout(() => { b.classList.remove('done'); b.textContent = '+'; }, 1800); }
+      });
+      return b;
+    }
     function pass() {
       const cur = VPATH ? vidId(VPATH) : '', seen = readSeen();
-      document.querySelectorAll('img[src*="/media/videos/tmb/"]').forEach(img => {
-        const m = /\/media\/videos\/tmb\/(\d{1,10})\/([\w.-]+)$/.exec(img.getAttribute('src') || '');
+      document.querySelectorAll('img[src*="/media/videos/tmb"]').forEach(img => {
+        const m = /\/media\/videos\/tmb\d{0,3}\/(\d{1,10})\/([\w.-]+)$/.exec(img.getAttribute('src') || '');
         if (!m || img.closest('.vx-cpop, .vx-next')) return;
         const id = m[1];
         if (!done.has(img)) {
@@ -3967,11 +4019,14 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
           }
         }
         const ov = img.closest('.thumb-overlay');
-        if (!ov || linkId(ov) !== id || id === cur || ov.querySelector('.vx-seen')) return;
+        if (!ov || linkId(ov) !== id) return;
+        if (!ov.id && ov.closest('.related-video') && !img.classList.contains('img-private')) ov.id = 'playvthumb_' + id;
+        if (!ov.querySelector('.vx-qadd')) ov.appendChild(addBtn(ov, img, id));
+        if (id === cur || ov.querySelector('.vx-seen')) return;
         if (seen[id] || startedAt(id) >= 3) ov.appendChild(Object.assign(document.createElement('span'), { className: 'vx-seen', textContent: 'Láttad', title: 'Ezt a videót már megnyitottad' }));
       });
-      const v = document.querySelector('video[poster*="/media/videos/tmb/"]');
-      const pm = v && /\/media\/videos\/tmb\/(\d{1,10})\/default\.jpg$/.exec(v.getAttribute('poster') || '');
+      const v = document.querySelector('video[poster*="/media/videos/tmb"]');
+      const pm = v && /\/media\/videos\/tmb\d{0,3}\/(\d{1,10})\/default\.jpg$/.exec(v.getAttribute('poster') || '');
       if (pm && !done.has(v)) {
         done.add(v);
         const id = pm[1];
@@ -3985,27 +4040,89 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         }
       }
     }
-    async function fixMonth() {
-      let u;
-      try { u = new URL(location.href); } catch (e) { return; }
-      if (u.searchParams.get('t') !== 'm' || !/^\/(videos|search)(\/|$)/.test(u.pathname)) return;
-      const boxes = [...document.querySelectorAll('.videolist')].map(card => {
+    const monthOn = (() => { try { const u = new URL(location.href); return u.searchParams.get('t') === 'm' && /^\/(videos|search)(\/|$)/.test(u.pathname); } catch (e) { return false; } })();
+    let mHid = 0, mKeep = 0, mNote = null;
+    async function fixMonth(cards) {
+      if (!monthOn) return -1;
+      const boxes = cards.map(card => {
         const ov = card.querySelector('a[href*="/video/"] .thumb-overlay');
         return ov ? { id: linkId(ov), card } : null;
       }).filter(x => x && x.id);
-      if (!boxes.length) return;
+      if (!boxes.length) return 0;
       const sorted = boxes.slice().sort((a, b) => +b.id - +a.id);
       const n = await monthPrefix(sorted);
       const keep = new Set(sorted.slice(0, n).map(x => x.id));
-      let hid = 0;
-      boxes.forEach(b => { if (!keep.has(b.id)) { b.card.style.display = 'none'; hid++; } });
-      if (!hid) return;
-      const first = boxes[0].card.parentElement;
+      boxes.forEach(b => { if (!keep.has(b.id)) { b.card.style.display = 'none'; mHid++; } else mKeep++; });
+      if (!mHid) return keep.size;
       const mon = new Date().toLocaleDateString('hu-HU', { year: 'numeric', month: 'long' });
-      const note = document.createElement('div');
-      note.className = 'vx-mnote';
-      note.textContent = 'Az oldal „Ebben a hónapban” szűrője a korábbi évek ugyanezen hónapjából is hoz videókat. ' + hid + ' ilyet elrejtettem, csak a ' + mon + 'i feltöltések látszanak.' + (keep.size ? '' : ' Ezen a lapon nincs ilyen videó.');
-      first.parentElement.insertBefore(note, first);
+      if (!mNote) {
+        mNote = document.createElement('div');
+        mNote.className = 'vx-mnote';
+        const first = boxes[0].card.parentElement;
+        first.parentElement.insertBefore(mNote, first);
+      }
+      mNote.textContent = 'Az oldal „Ebben a hónapban” szűrője a korábbi évek ugyanezen hónapjából is hoz videókat. ' + mHid + ' ilyet elrejtettem, csak a ' + mon + 'i feltöltések látszanak.' + (mKeep ? '' : ' Eddig nincs ilyen videó.');
+      return keep.size;
+    }
+    function nextUrl(root) {
+      const act = root.querySelector('ul.pagination li.active');
+      for (let li = act && act.nextElementSibling; li; li = li.nextElementSibling) {
+        const a = li.querySelector('a.page-link[href]');
+        if (!a) continue;
+        try {
+          const u = new URL(a.getAttribute('href'), location.origin);
+          if (u.origin === location.origin && u.pathname === location.pathname && /^\d+$/.test(u.searchParams.get('page') || '')) return u.href;
+        } catch (e) {}
+      }
+      return '';
+    }
+    function infinite() {
+      const row = document.querySelector('.content-left .video-row');
+      if (!row || !row.querySelector('.videolist')) return;
+      let next = nextUrl(document), busy = false, pagesAdded = 0;
+      if (!next) return;
+      const have = new Set([...row.querySelectorAll('.videolist .thumb-overlay')].map(linkId).filter(Boolean));
+      const more = document.createElement('div');
+      more.className = 'vx-more';
+      row.after(more);
+      let raf = 0;
+      const near = () => more.isConnected && more.getBoundingClientRect().top < innerHeight + 900;
+      const onScroll = () => { if (raf) return; raf = setTimeout(() => { raf = 0; if (near()) load(); }, 120); };
+      addEventListener('scroll', onScroll, { passive: true });
+      addEventListener('resize', onScroll, { passive: true });
+      onScroll();
+      const stopInf = () => { removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll); };
+      async function load() {
+        if (busy || !next || pagesAdded >= 40) return;
+        busy = true;
+        more.textContent = 'Következő oldal betöltése…';
+        let ok = false;
+        try {
+          const r = await siteFetch(next, undefined, true);
+          if (r && r.ok) {
+            const d = new DOMParser().parseFromString(await r.text(), 'text/html');
+            const cards = [...d.querySelectorAll('.content-left .video-row .videolist')].filter(c => {
+              const ov = c.querySelector('a[href*="/video/"] .thumb-overlay'), id = ov && linkId(ov);
+              if (!id || have.has(id)) return false;
+              have.add(id); return true;
+            });
+            const added = cards.map(c => document.importNode(c, true));
+            added.forEach(c => { c.querySelectorAll('script').forEach(x => x.remove()); row.appendChild(c); });
+            const np = d.querySelectorAll('ul.pagination'), op = document.querySelectorAll('ul.pagination');
+            op.forEach((ul, i) => { if (np[i]) ul.innerHTML = np[i].innerHTML; });
+            next = nextUrl(d);
+            pagesAdded++;
+            ok = true;
+            pass();
+            if (monthOn && (await fixMonth(added).catch(() => 0)) === 0) next = '';
+          }
+        } catch (e) {}
+        busy = false;
+        if (!ok) { more.textContent = 'Nem sikerült betölteni. Görgess újra a próbához.'; return; }
+        if (!next) { more.textContent = 'Nincs több videó.'; stopInf(); return; }
+        more.textContent = '';
+        setTimeout(() => { if (near()) load(); }, 1200);
+      }
     }
     pass();
     setTimeout(pass, 1500);
@@ -4015,8 +4132,47 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       clearTimeout(passT); passT = setTimeout(pass, 400);
     }).observe(document.body, { childList: true, subtree: true });
     addEventListener('storage', e => { if (e.key === CSEEN_KEY) pass(); });
-    fixMonth().catch(() => {});
+    fixMonth([...document.querySelectorAll('.videolist')]).catch(() => {});
+    infinite();
   })();
+  if (VPATH) {
+    let osd = null, osdT = null;
+    const showOsd = txt => {
+      const vc = document.querySelector('.video-container');
+      if (!vc) return;
+      if (!osd || !osd.isConnected) { osd = document.createElement('div'); osd.className = 'vx-osd'; vc.appendChild(osd); }
+      osd.textContent = txt; osd.style.opacity = '1';
+      clearTimeout(osdT); osdT = setTimeout(() => { if (osd) osd.style.opacity = '0'; }, 900);
+    };
+    const fmtRate = r => (Math.round(r * 100) / 100).toLocaleString('hu-HU') + '×';
+    document.addEventListener('keydown', e => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const k = e.key;
+      if (k !== ',' && k !== '.' && k !== '<' && k !== '>') return;
+      const a = document.activeElement, tag = (a && a.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (a && a.isContentEditable) || a === host) return;
+      const v = getVideo();
+      if (!v || !isFinite(v.duration)) return;
+      e.preventDefault();
+      if (k === ',' || k === '.') {
+        if (!v.paused) v.pause();
+        const step = 1 / 30;
+        v.currentTime = Math.max(0, Math.min(v.duration - 0.05, v.currentTime + (k === '.' ? step : -step)));
+        showOsd(k === '.' ? 'Képkocka ▶' : '◀ Képkocka');
+        return;
+      }
+      const cur = okRate(baseRate) ? baseRate : (v.playbackRate || 1);
+      const nx = Math.round(Math.max(0.25, Math.min(3, cur + (k === '>' ? 0.1 : -0.1))) * 100) / 100;
+      if (nx === cur) { showOsd('Sebesség: ' + fmtRate(cur)); return; }
+      clearTimeout(rateTimer); nudging = false;
+      baseRate = nx;
+      v.playbackRate = nx;
+      const sb = document.querySelector('.speed-btn');
+      const tn = sb && [...sb.childNodes].find(n => n.nodeType === 3 && /\d\s*x/i.test(n.nodeValue));
+      if (tn) tn.nodeValue = tn.nodeValue.replace(/[\d.]+\s*x/i, nx + 'x');
+      showOsd('Sebesség: ' + fmtRate(nx));
+    });
+  }
   setInterval(updateLockUi, 2000);
 
   function applyTheme() { rootEl.classList.toggle('light', siteTheme() === 'light'); }
@@ -6177,7 +6333,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (canSwitch()) acts.append(h('button', { type: 'button', class: 'vx-lb', title: 'Lejátszás most', 'aria-label': 'Lejátszás most: ' + x.t, onclick: () => { closePop(); stop(); markNav(); location.href = location.origin + x.p; } }, svg('0 0 24 24', PLAY)));
         return h('div', { class: 'vx-lrow', role: 'listitem' },
           h('span', { class: 'vx-lnum', text: String(i + 1) }),
-          h('span', { class: 'vx-lthw' }, img, frac ? h('span', { class: 'vx-lbar', style: 'width:' + (frac * 100).toFixed(1) + '%' }) : null),
+          (() => { const w = h('span', { class: 'vx-lthw' }, img, frac ? h('span', { class: 'vx-lbar', style: 'width:' + (frac * 100).toFixed(1) + '%' }) : null); hoverClip(w, x.id, () => !!(x.a18 || (vinfo[x.id] && vinfo[x.id].a18))); return w; })(),
           h('div', { class: 'vx-linfo' }, h('div', { class: 'vx-lt', title: x.t, text: x.t }), meta ? h('div', { class: 'vx-lm', text: meta }) : null),
           acts);
       };
@@ -6371,7 +6527,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-lnum{flex:none;width:18px;text-align:right;color:#888;font-size:12px}
 .vx-lthw{position:relative;flex:none;width:64px;height:36px;background:#222;overflow:hidden}
 .vx-lth{display:block;width:64px;height:36px;object-fit:cover}
-.vx-lbar{position:absolute;left:0;bottom:0;height:3px;background:#2c90ff}
+.vx-lbar{position:absolute;left:0;bottom:0;height:3px;background:#2c90ff;z-index:2}
+.vx-lthw .hclip{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;pointer-events:none;background:#000}
 .vx-linfo{flex:1;min-width:0}
 .vx-lt{font-size:13px;line-height:1.3;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 .vx-lm{color:#999;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
