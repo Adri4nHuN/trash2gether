@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.54
+// @version      1.55
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.54';
+  const SCRIPT_VERSION = '1.55';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2606,6 +2606,7 @@ header .x.off{opacity:.5}
 a.qb{text-decoration:none}
 .qtitle{font:600 12.5px/1.3 var(--body);color:var(--tx);overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 .qmeta{font:500 11.5px/1.3 var(--body);color:var(--mu)}
+.uname{font-weight:700;color:var(--tx)}
 .mq{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 .mq .mqi{display:inline-block;white-space:nowrap}
 .mq.run{text-overflow:clip;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 6px,#000 calc(100% - 10px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 6px,#000 calc(100% - 10px),transparent)}
@@ -3269,7 +3270,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (mode === 'q' && !viDone(it.id)) wantVideoInfo(it.id, true);
     const vi = vinfo[it.id] || {};
     const d = it.d || vi.d;
-    const meta = [d ? fmtTime(d) : '', it.s ? 'innen: ' + fmtTime(it.s) : '', views(vi), vi.u || '', mode === 'q' && it.by ? 'hozzáadta: ' + it.by : ''].filter(Boolean);
+    const meta = [d ? fmtTime(d) : '', it.s ? 'innen: ' + fmtTime(it.s) : '', views(vi), vi.u ? h('b', { class: 'uname', text: vi.u }) : '', mode === 'q' && it.by ? h('span', { class: 'byline' }, 'hozzáadta: ', h('b', { class: 'uname', text: it.by })) : ''].filter(Boolean);
     const info = h('div', { class: 'qinfo' },
       hoverMarq(h('div', { class: 'qtitle', text: (mode === 'q' ? (idx + 1) + '. ' : '') + it.t })), meta.length ? marq('qmeta', metaLine(meta)) : null);
     const acts = h('div', { class: 'qacts' });
@@ -4876,7 +4877,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const out = [];
     parts.filter(Boolean).forEach((p, i) => {
       if (i) out.push(' · ');
-      if (Array.isArray(p)) p.forEach((q, j) => { if (j % 2) out.push(String(q)); else if (q) { if (j) out.push('\u2002'); out.push(siteIcon(q)); } });
+      if (p instanceof Node) out.push(p);
+      else if (Array.isArray(p)) p.forEach((q, j) => { if (j % 2) out.push(String(q)); else if (q) { if (j) out.push('\u2002'); out.push(siteIcon(q)); } });
       else out.push(p);
     });
     return out;
@@ -4892,7 +4894,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   function cardMeta(vid) {
     const i = vinfo[vid];
     if (!i) return null;
-    const parts = [i.d > 0 ? fmtTime(i.d) : '', views(i), i.u || '', shortAge(i.age),
+    const parts = [i.d > 0 ? fmtTime(i.d) : '', views(i), i.u ? h('b', { class: 'uname', text: i.u }) : '', shortAge(i.age),
       i.lk != null || i.dl != null ? ['site-up', i.lk || 0, 'site-down', i.dl || 0] : null].filter(Boolean);
     const kids = [];
     if (parts.length) kids.push(marq('smeta', metaLine(parts)));
@@ -5711,16 +5713,16 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   function tcMeta(id) {
     const i = vinfo[id];
-    if (!i) return 'Trash City';
-    return ['Trash City', i.d > 0 ? fmtTime(i.d) : '', i.views != null ? i.views.toLocaleString('hu-HU') + ' megtekintés' : '',
-      i.cc > 0 && isFinite(i.cc) ? i.cc.toLocaleString('hu-HU') + ' hozzászólás' : '', i.u || ''].filter(Boolean).join(' · ');
+    if (!i) return ['Trash City'];
+    return metaLine(['Trash City', i.d > 0 ? fmtTime(i.d) : '', i.views != null ? i.views.toLocaleString('hu-HU') + ' megtekintés' : '',
+      i.cc > 0 && isFinite(i.cc) ? i.cc.toLocaleString('hu-HU') + ' hozzászólás' : '', i.u ? h('b', { class: 'uname', text: i.u }) : ''].filter(Boolean));
   }
   function paintEmbeds(id) {
     msgsEl.querySelectorAll('.emb.tc[data-vid="' + id + '"]').forEach(card => {
       const i = vinfo[id] || {};
       const t = card.querySelector('.embt'), m = card.querySelector('.embm'), im = card.querySelector('.embimg');
       if (t && i.t) t.textContent = i.t;
-      if (m) m.textContent = tcMeta(id);
+      if (m) m.replaceChildren(...tcMeta(id));
       if (im) im.classList.toggle('a18', !!i.a18);
     });
   }
@@ -5792,7 +5794,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (isTc) { img.dataset.vid = e.id; fixThumb(img); }
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
     const title = h('a', { class: 'embt', href, target: '_blank', rel: 'noopener noreferrer', title: 'Megnyitás új lapon', text: isTc ? vi.t || 'Trash City videó' : 'YouTube videó' });
-    const meta = h('div', { class: 'embm', text: isTc ? tcMeta(e.id) : 'YouTube' + (e.s ? ' · ' + fmtTime(e.s) + '-től' : '') });
+    const meta = h('div', { class: 'embm' }, ...(isTc ? tcMeta(e.id) : ['YouTube' + (e.s ? ' · ' + fmtTime(e.s) + '-től' : '')]));
     const card = h('div', { class: 'emb ' + e.k, 'data-vid': isTc ? e.id : null },
       h('button', { type: 'button', class: 'embthumb', title: 'Lejátszás itt', 'aria-label': 'Lejátszás itt' }, img, h('span', { class: 'embplay' }, icon('play-fill')), isTc ? wbar(e.id, vi.d) : null),
       h('div', { class: 'embinfo' }, title, meta,
@@ -6327,14 +6329,14 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const img = fixThumb(h('img', { class: 'vx-lth', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': x.id, src: tmbUrl(x.id), style: x.a18 || (vinfo[x.id] && vinfo[x.id].a18) ? 'filter:blur(8px)' : '' }));
         img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
         const pos = posOf(x.id), frac = pos >= 3 && x.d > 0 ? Math.min(1, pos / x.d) : 0;
-        const meta = [x.cn || '', x.d ? fmtTime(x.d) : '', x.v ? x.v.toLocaleString('hu-HU') + ' megtekintés' : ''].filter(Boolean).join(' · ');
+        const meta = [x.cn ? h('b', { text: x.cn }) : null, x.cn && x.d ? ' · ' : null, x.d ? fmtTime(x.d) : null].filter(Boolean);
         const acts = h('div', { class: 'vx-lacts' });
         if (room) acts.append(h('button', { type: 'button', class: 'vx-lb', title: 'A szoba listájához', 'aria-label': 'A szoba listájához: ' + x.t, text: '+', onclick: () => bulkAdd([x]) }));
         if (canSwitch()) acts.append(h('button', { type: 'button', class: 'vx-lb', title: 'Lejátszás most', 'aria-label': 'Lejátszás most: ' + x.t, onclick: () => { closePop(); stop(); markNav(); location.href = location.origin + x.p; } }, svg('0 0 24 24', PLAY)));
         return h('div', { class: 'vx-lrow', role: 'listitem' },
           h('span', { class: 'vx-lnum', text: String(i + 1) }),
           (() => { const w = h('span', { class: 'vx-lthw' }, img, frac ? h('span', { class: 'vx-lbar', style: 'width:' + (frac * 100).toFixed(1) + '%' }) : null); hoverClip(w, x.id, () => !!(x.a18 || (vinfo[x.id] && vinfo[x.id].a18))); return w; })(),
-          h('div', { class: 'vx-linfo' }, h('div', { class: 'vx-lt', title: x.t, text: x.t }), meta ? h('div', { class: 'vx-lm', text: meta }) : null),
+          h('div', { class: 'vx-linfo' }, h('div', { class: 'vx-lt', title: x.t, text: x.t }), meta.length ? h('div', { class: 'vx-lm' }, ...meta) : null),
           acts);
       };
       const drawNext = () => {
@@ -6532,6 +6534,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-linfo{flex:1;min-width:0}
 .vx-lt{font-size:13px;line-height:1.3;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 .vx-lm{color:#999;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vx-lm b{color:#ddd;font-weight:700}
 .vx-lacts{flex:none;display:flex;gap:4px}
 .vx-lb{width:26px;height:26px;border:0;border-radius:4px;background:rgba(255,255,255,.14);color:#fff;font:700 16px/1 inherit;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 .vx-lb:hover{background:#2c90ff}
