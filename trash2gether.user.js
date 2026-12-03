@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.52
+// @version      1.53
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.52';
+  const SCRIPT_VERSION = '1.53';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -206,7 +206,7 @@
   }
   const thumbTry = new Map();
   function fixThumb(img) {
-    img.addEventListener('load', () => {
+    const check = () => {
       const id = img.dataset.vid;
       if (!id || !/\/default\.jpg$/.test(img.src) || !isFlat(img)) return;
       const cand = ['1.jpg', '5.jpg', '10.jpg'];
@@ -226,13 +226,61 @@
         thumbTry.set(id, job);
       }
       job.then(f => { if (f && img.dataset.vid === id) { noteThumb(id, f); img.src = tmbUrl(id); } });
-    });
+    };
+    img.addEventListener('load', check);
+    if (img.complete && img.naturalWidth) check();
     return img;
   }
   let viLeft = 12, viActive = 0;
   const siteCred = () => (/(?:^|;\s*)p18=/.test(document.cookie) ? 'omit' : 'same-origin');
   let siteLast = 0, siteChain = Promise.resolve();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const MB_KEY = 'tcwt_apmb', CSEEN_KEY = 'tcwt_apseen';
+  const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
+  const ymNow = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1); };
+  const mbState = () => { let m = {}; try { m = JSON.parse(store.get(MB_KEY) || '{}') || {}; } catch (e) {} if (typeof m !== 'object') m = {}; return m.ym === ymNow() ? m : { ym: ymNow(), lo: 0, hi: 0 }; };
+  let headLast = 0, headChain = Promise.resolve();
+  function upTime(id) {
+    const run = async () => {
+      while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+      const wait = headLast + 300 + Math.random() * 500 - Date.now();
+      if (wait > 0) await sleep(wait);
+      headLast = Date.now();
+      try {
+        const r = await fetch(location.origin + '/media/videos/tmb/' + id + '/1.jpg', { method: 'HEAD', credentials: 'same-origin' });
+        if (!r.ok) return null;
+        const t = Date.parse(r.headers.get('last-modified') || '');
+        return isFinite(t) ? t : null;
+      } catch (e) { return null; }
+    };
+    const p = headChain.then(run, run);
+    headChain = p.catch(() => {});
+    return p;
+  }
+  async function inMonth(id) {
+    const n = +id, st = mbState();
+    if (st.hi && n >= st.hi) return true;
+    if (n <= st.lo) return false;
+    const t = await upTime(id);
+    if (t == null) return null;
+    const in1 = t >= monthStart(), s2 = mbState();
+    if (in1) { if (!s2.hi || n < s2.hi) s2.hi = n; } else if (n > s2.lo) s2.lo = n;
+    store.set(MB_KEY, JSON.stringify(s2));
+    return in1;
+  }
+  async function monthPrefix(items) {
+    if (!items.length) return 0;
+    if ((await inMonth(items[0].id)) === false) return 0;
+    if (await inMonth(items[items.length - 1].id)) return items.length;
+    let a = 0, b = items.length;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      let r = null;
+      for (let k = mid; k < b && r == null; k++) r = await inMonth(items[k].id);
+      if (r) a = mid + 1; else b = mid;
+    }
+    return a;
+  }
   function siteFetch(url, cred, urgent) {
     const go = () => { siteLast = Date.now(); return fetch(url, { credentials: cred || siteCred() }); };
     if (urgent) return go();
@@ -3892,6 +3940,83 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   pageStyle.textContent = 'html.vx-lock .timeline-container,html.vx-lock .play-pause-btn,html.vx-lock .ytp-play-button,html.vx-lock .speed-btn{cursor:not-allowed!important;opacity:.4}';
   document.head.appendChild(pageStyle);
   function updateLockUi() { document.documentElement.classList.toggle('vx-lock', lockActive()); }
+  (function siteFixes() {
+    const st = document.createElement('style');
+    st.textContent = '.vx-seen{position:absolute;top:4px;left:4px;z-index:2;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.75);color:#fff;font:600 11px/1.5 "Noto Sans",system-ui,sans-serif;pointer-events:none}'
+      + '.vx-mnote{margin:0 0 14px;padding:10px 12px;border-radius:4px;background:#202124;color:#ddd;font:14px/1.4 "Noto Sans",system-ui,sans-serif}';
+    document.head.appendChild(st);
+    const done = new WeakSet();
+    const readSeen = () => { try { const m = JSON.parse(store.get(CSEEN_KEY) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (e) { return {}; } };
+    const startedAt = id => { try { const v = parseFloat(localStorage.getItem('videoPlaybackPosition_' + id)); return isFinite(v) ? v : 0; } catch (e) { return 0; } };
+    const linkId = el => {
+      const a = el.closest('a[href]');
+      if (!a) return '';
+      try { const u = new URL(a.getAttribute('href'), location.origin); return u.origin === location.origin ? vidId(u.pathname) || '' : ''; } catch (e) { return ''; }
+    };
+    function pass() {
+      const cur = VPATH ? vidId(VPATH) : '', seen = readSeen();
+      document.querySelectorAll('img[src*="/media/videos/tmb/"]').forEach(img => {
+        const m = /\/media\/videos\/tmb\/(\d{1,10})\/([\w.-]+)$/.exec(img.getAttribute('src') || '');
+        if (!m || img.closest('.vx-cpop, .vx-next')) return;
+        const id = m[1];
+        if (!done.has(img)) {
+          done.add(img);
+          if (m[2] === 'default.jpg') {
+            if (thumbPick[id]) img.src = tmbUrl(id);
+            else { img.dataset.vid = id; fixThumb(img); }
+          }
+        }
+        const ov = img.closest('.thumb-overlay');
+        if (!ov || linkId(ov) !== id || id === cur || ov.querySelector('.vx-seen')) return;
+        if (seen[id] || startedAt(id) >= 3) ov.appendChild(Object.assign(document.createElement('span'), { className: 'vx-seen', textContent: 'Láttad', title: 'Ezt a videót már megnyitottad' }));
+      });
+      const v = document.querySelector('video[poster*="/media/videos/tmb/"]');
+      const pm = v && /\/media\/videos\/tmb\/(\d{1,10})\/default\.jpg$/.exec(v.getAttribute('poster') || '');
+      if (pm && !done.has(v)) {
+        done.add(v);
+        const id = pm[1];
+        if (thumbPick[id]) v.poster = tmbUrl(id);
+        else {
+          const probe = new Image();
+          probe.dataset.vid = id;
+          fixThumb(probe);
+          probe.addEventListener('load', () => { if (!/\/default\.jpg$/.test(probe.src) && /\/default\.jpg$/.test(v.getAttribute('poster') || '')) v.poster = probe.src; });
+          probe.src = v.getAttribute('poster');
+        }
+      }
+    }
+    async function fixMonth() {
+      let u;
+      try { u = new URL(location.href); } catch (e) { return; }
+      if (u.searchParams.get('t') !== 'm' || !/^\/(videos|search)(\/|$)/.test(u.pathname)) return;
+      const boxes = [...document.querySelectorAll('.videolist')].map(card => {
+        const ov = card.querySelector('a[href*="/video/"] .thumb-overlay');
+        return ov ? { id: linkId(ov), card } : null;
+      }).filter(x => x && x.id);
+      if (!boxes.length) return;
+      const sorted = boxes.slice().sort((a, b) => +b.id - +a.id);
+      const n = await monthPrefix(sorted);
+      const keep = new Set(sorted.slice(0, n).map(x => x.id));
+      let hid = 0;
+      boxes.forEach(b => { if (!keep.has(b.id)) { b.card.style.display = 'none'; hid++; } });
+      if (!hid) return;
+      const first = boxes[0].card.parentElement;
+      const mon = new Date().toLocaleDateString('hu-HU', { year: 'numeric', month: 'long' });
+      const note = document.createElement('div');
+      note.className = 'vx-mnote';
+      note.textContent = 'Az oldal „Ebben a hónapban” szűrője a korábbi évek ugyanezen hónapjából is hoz videókat. ' + hid + ' ilyet elrejtettem, csak a ' + mon + 'i feltöltések látszanak.' + (keep.size ? '' : ' Ezen a lapon nincs ilyen videó.');
+      first.parentElement.insertBefore(note, first);
+    }
+    pass();
+    setTimeout(pass, 1500);
+    let passT = null;
+    new MutationObserver(ms => {
+      if (!ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.tagName === 'IMG' || (n.querySelector && n.querySelector('img'))) && !(n.closest && n.closest('.vx-cpop, .vx-next'))))) return;
+      clearTimeout(passT); passT = setTimeout(pass, 400);
+    }).observe(document.body, { childList: true, subtree: true });
+    addEventListener('storage', e => { if (e.key === CSEEN_KEY) pass(); });
+    fixMonth().catch(() => {});
+  })();
   setInterval(updateLockUi, 2000);
 
   function applyTheme() { rootEl.classList.toggle('light', siteTheme() === 'light'); }
@@ -5631,7 +5756,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const SEEN_KEY = 'tcwt_seen';
     const seenList = () => { try { const a = JSON.parse(sess.get(SEEN_KEY) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(-60) : []; } catch (e) { return []; } };
     { const cur = vidId(VPATH), a = seenList().filter(x => x !== cur); a.push(cur); sess.set(SEEN_KEY, JSON.stringify(a.slice(-60))); }
-    const CSEEN_KEY = 'tcwt_apseen', CPAGE_KEY = 'tcwt_aplist2', CMETA_KEY = 'tcwt_apmeta', CATS_KEY = 'tcwt_cats', MB_KEY = 'tcwt_apmb', RND_KEY = 'tcwt_aprnd';
+    const CPAGE_KEY = 'tcwt_aplist2', CMETA_KEY = 'tcwt_apmeta', CATS_KEY = 'tcwt_cats', RND_KEY = 'tcwt_aprnd';
     const LIST_TTL = 3600000, CATS_TTL = 24 * 3600000;
     const readObj = k => { try { const v = JSON.parse(store.get(k) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
     const writeObj = (k, v) => { try { store.set(k, JSON.stringify(v)); } catch (e) {} };
@@ -5696,51 +5821,6 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       pageMem[key] = rec;
       savePages();
       return rec;
-    }
-    const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
-    const ymNow = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1); };
-    const mbState = () => { const m = readObj(MB_KEY); return m.ym === ymNow() ? m : { ym: ymNow(), lo: 0, hi: 0 }; };
-    let headLast = 0, headChain = Promise.resolve();
-    function upTime(id) {
-      const run = async () => {
-        while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
-        const wait = headLast + 300 + Math.random() * 500 - Date.now();
-        if (wait > 0) await sleep(wait);
-        headLast = Date.now();
-        try {
-          const r = await fetch(location.origin + '/media/videos/tmb/' + id + '/1.jpg', { method: 'HEAD', credentials: 'same-origin' });
-          if (!r.ok) return null;
-          const t = Date.parse(r.headers.get('last-modified') || '');
-          return isFinite(t) ? t : null;
-        } catch (e) { return null; }
-      };
-      const p = headChain.then(run, run);
-      headChain = p.catch(() => {});
-      return p;
-    }
-    async function inMonth(id) {
-      const n = +id, st = mbState();
-      if (st.hi && n >= st.hi) return true;
-      if (n <= st.lo) return false;
-      const t = await upTime(id);
-      if (t == null) return null;
-      const in1 = t >= monthStart(), s2 = mbState();
-      if (in1) { if (!s2.hi || n < s2.hi) s2.hi = n; } else if (n > s2.lo) s2.lo = n;
-      writeObj(MB_KEY, s2);
-      return in1;
-    }
-    async function monthPrefix(items) {
-      if (!items.length) return 0;
-      if ((await inMonth(items[0].id)) === false) return 0;
-      if (await inMonth(items[items.length - 1].id)) return items.length;
-      let a = 0, b = items.length;
-      while (a < b) {
-        const mid = (a + b) >> 1;
-        let r = null;
-        for (let k = mid; k < b && r == null; k++) r = await inMonth(items[k].id);
-        if (r) a = mid + 1; else b = mid;
-      }
-      return a;
     }
     const KEYF = { mr: x => -(+x.id), oldest: x => +x.id, mv: x => -(x.v || 0), lg: x => -(x.d || 0) };
     let plan = null, planJob = null, catNext = null, catFor = '';
