@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.57
+// @version      1.58
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.57';
+  const SCRIPT_VERSION = '1.58';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2664,7 +2664,7 @@ button.fdl{border:0;cursor:pointer}
 .embinfo{padding:6px 8px 7px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .embt{font:600 13.5px/1.3 var(--body);color:var(--tx);text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .embt:hover{text-decoration:underline}
-.embm{font:400 12px/1.3 var(--body);color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.embm{font:400 12px/1.3 var(--body);color:var(--mu);overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 .embbtns{display:flex;gap:6px;margin-top:4px}
 .embb{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:4px;background:var(--nav2);color:#fff;font:600 12px/1.2 var(--body)}
 .embb:hover{background:var(--nav)}
@@ -4079,11 +4079,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return '';
     }
     function listOf(root) {
-      const ov = root.querySelector('.content-left a[href*="/video/"] .thumb-overlay');
+      const ov = root.querySelector('.content-left a[href*="/video/"] .thumb-overlay, .user-right a[href*="/video/"] .thumb-overlay');
       const a = ov && ov.closest('a[href]');
       const item = ov && (ov.closest('.videolist') || (a && a.parentElement));
       const row = item && item.parentElement;
-      if (!row || !row.closest('.content-left')) return null;
+      if (!row || !row.closest('.content-left, .user-right')) return null;
       return { row, cards: [...row.children].filter(c => c.querySelector('a[href*="/video/"] .thumb-overlay')) };
     }
     function infinite() {
