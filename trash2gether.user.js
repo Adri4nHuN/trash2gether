@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.55
+// @version      1.56
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.55';
+  const SCRIPT_VERSION = '1.56';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -200,7 +200,7 @@
     let t = null, v = null;
     const off = () => { clearTimeout(t); t = null; if (v) { v.pause(); v.remove(); v = null; } };
     wrap.addEventListener('mouseenter', () => {
-      if (v || t || !/^\d{1,10}$/.test(id) || (isA18 && isA18())) return;
+      if (v || t || !/^\d{1,10}$/.test(id) || (isA18 && isA18()) || matchMedia('(hover: none)').matches) return;
       t = setTimeout(() => {
         t = null;
         if (!wrap.isConnected) return;
@@ -3968,7 +3968,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   (function siteFixes() {
     const st = document.createElement('style');
     st.textContent = '.vx-seen{position:absolute;top:4px;left:4px;z-index:2;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.75);color:#fff;font:600 11px/1.5 "Noto Sans",system-ui,sans-serif;pointer-events:none}'
-      + '.vx-mnote{margin:0 0 14px;padding:10px 12px;border-radius:4px;background:#202124;color:#ddd;font:14px/1.4 "Noto Sans",system-ui,sans-serif}'
+      + '.vx-mnote{margin:0 0 14px;padding:10px 12px;border-radius:4px;background:rgba(127,127,127,.16);color:inherit;font:14px/1.4 "Noto Sans",system-ui,sans-serif}'
       + '.vx-qadd{position:absolute;top:4px;right:4px;z-index:4;display:none;align-items:center;justify-content:center;gap:4px;height:26px;min-width:26px;padding:0 7px;border:0;border-radius:4px;background:rgba(0,0,0,.78);color:#fff;font:700 12px/1 "Noto Sans",system-ui,sans-serif;cursor:pointer}'
       + '.vx-qadd:hover{background:#5d36bc}.vx-qadd.done{background:#2c90ff}html.vx-room .thumb-overlay:hover .vx-qadd,html.vx-room .vx-qadd.done,html.vx-room .vx-qadd:focus-visible{display:flex}'
       + '@media (hover:none){html.vx-room .vx-qadd{display:flex;opacity:.85}}'
@@ -4077,12 +4077,21 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       }
       return '';
     }
+    function listOf(root) {
+      const ov = root.querySelector('.content-left a[href*="/video/"] .thumb-overlay');
+      const a = ov && ov.closest('a[href]');
+      const item = ov && (ov.closest('.videolist') || (a && a.parentElement));
+      const row = item && item.parentElement;
+      if (!row || !row.closest('.content-left')) return null;
+      return { row, cards: [...row.children].filter(c => c.querySelector('a[href*="/video/"] .thumb-overlay')) };
+    }
     function infinite() {
-      const row = document.querySelector('.content-left .video-row');
-      if (!row || !row.querySelector('.videolist')) return;
+      const L = listOf(document);
+      if (!L) return;
+      const row = L.row;
       let next = nextUrl(document), busy = false, pagesAdded = 0;
       if (!next) return;
-      const have = new Set([...row.querySelectorAll('.videolist .thumb-overlay')].map(linkId).filter(Boolean));
+      const have = new Set([...row.querySelectorAll('.thumb-overlay')].map(linkId).filter(Boolean));
       const more = document.createElement('div');
       more.className = 'vx-more';
       row.after(more);
@@ -4099,10 +4108,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         more.textContent = 'Következő oldal betöltése…';
         let ok = false;
         try {
-          const r = await siteFetch(next, undefined, true);
+          const r = await siteFetch(next);
           if (r && r.ok) {
             const d = new DOMParser().parseFromString(await r.text(), 'text/html');
-            const cards = [...d.querySelectorAll('.content-left .video-row .videolist')].filter(c => {
+            const L2 = listOf(d);
+            const cards = (L2 ? L2.cards : []).filter(c => {
               const ov = c.querySelector('a[href*="/video/"] .thumb-overlay'), id = ov && linkId(ov);
               if (!id || have.has(id)) return false;
               have.add(id); return true;
@@ -4133,7 +4143,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       clearTimeout(passT); passT = setTimeout(pass, 400);
     }).observe(document.body, { childList: true, subtree: true });
     addEventListener('storage', e => { if (e.key === CSEEN_KEY) pass(); });
-    fixMonth([...document.querySelectorAll('.videolist')]).catch(() => {});
+    { const L = listOf(document); if (L) fixMonth(L.cards).catch(() => {}); }
     infinite();
   })();
   if (VPATH) {
@@ -4981,6 +4991,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (r.ed && signer && r.c === signer) applyEdit(chatLog.find(x => !x.s && x.c === signer && x.id === r.id), r, w);
       return null;
     }
+    if (r.ed && !mine) {
+      const last = chatLog[chatLog.length - 1];
+      if (last && r.ts < last.ts) return null;
+    }
     seenIds.add(k);
     if (seenIds.size > 3000) { seenIds.clear(); chatLog.forEach(x => { if (x.id) seenIds.add(seenKey(x)); }); seenIds.add(k); }
     if (w) r.w = w;
@@ -5144,7 +5158,11 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (m.to === sid) onHistory(m.list).catch(() => {});
   }
 
-  const canEdit = r => !!(r && !r.s && !r.fi && r.c === cid && room);
+  const canEdit = r => {
+    if (!r || r.s || r.fi || r.c !== cid || !room) return false;
+    const recent = chatLog.filter(x => !x.s).slice(-HIST_MAX);
+    return recent.includes(r);
+  };
   function startEdit(r) {
     if (!canEdit(r)) return;
     if (pendingFile) { showToast([icon('exclamation-circle'), h('span', { text: ' Előbb küldd el vagy vedd ki a csatolmányt' })], 2200, ''); return; }
