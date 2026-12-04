@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.56
+// @version      1.57
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.56';
+  const SCRIPT_VERSION = '1.57';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2395,7 +2395,7 @@
     if (act && act.code === room) store.del('tcwt_active');
     store.del('tcwt_chatlast_' + room);
     ['tcwt_room', 'tcwt_hv', 'tcwt_hvt', 'tcwt_went', 'tcwt_follow'].forEach(k => sess.del(k));
-    ['chat', 'prevsid', 'hrec', 'lock', 'lockv', 'q', 'bans', 'k', 'known', 'rv'].forEach(k => sess.del('tcwt_' + k + '_' + room));
+    ['chat', 'prevsid', 'hrec', 'lock', 'lockv', 'fmode', 'q', 'bans', 'k', 'known', 'rv'].forEach(k => sess.del('tcwt_' + k + '_' + room));
     ['k', 'j', 'host', 'qp'].forEach(k => store.del('tcwt_' + k + '_' + room));
     keyJobs.delete(room);
     resetRoomState();
@@ -2888,6 +2888,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const n = document.createElement(tag);
     for (const k in props || {}) {
       const v = props[k];
+      if (v == null) continue;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = v;
       else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
@@ -3176,7 +3177,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const img = box.querySelector('img'), tm = box.querySelector('.time');
       const tp = img && /\/media\/videos\/tmb\d{0,3}\/(\d{1,10})\/(\d{1,3}\.jpg)/.exec(img.getAttribute('src') || '');
       if (tp && tp[1] === id) noteThumb(id, tp[2]);
-      const vl = box.closest('.videolist'), vw = vl && vl.querySelector('.content-views');
+      const vl = box.closest('.videolist') || (a && a.parentElement), vw = vl && vl.querySelector('.content-views');
       const vn = vw ? parseInt((/\d+/.exec(vw.textContent) || [''])[0], 10) : NaN;
       out.push({ id, p: videoPath(u.pathname) || '/video/' + id, t: clean((img && (img.getAttribute('title') || img.getAttribute('alt'))) || 'Videó', TITLE_MAX), d: parseDur(tm ? tm.textContent : ''), a18: !!(img && img.classList.contains('BLURTHIS')), v: isFinite(vn) ? vn : 0 });
       if (out.length >= (max || 24)) break;
@@ -4970,7 +4971,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
   function applyEdit(old, nr, w) {
     if (!old || old.s || old.fi || nr.fi || !nr.ed || nr.ed <= (old.ed || 0)) return false;
-    old.m = nr.m; old.mf = nr.mf; old.ed = nr.ed;
+    old.m = nr.m; old.mf = nr.mf; old.ed = nr.ed; delete old.e;
     if (w) old.w = w;
     saveLog();
     redrawChat();
@@ -5117,7 +5118,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (key !== roomKey) return;
         if (!me || me.k !== 'chat' || me.c !== me._s || me.c !== old.c || isBanned(me._s, me.n, false)) continue;
         const nr = chatRec(me);
-        if (nr && nr.id === old.id) { old.m = nr.m; old.mf = nr.mf; old.ed = nr.ed; old.w = w; added = true; }
+        if (nr && nr.id === old.id) { old.m = nr.m; old.mf = nr.mf; old.ed = nr.ed; delete old.e; old.w = w; added = true; }
         continue;
       }
       const m = await unwire(w, 'm');
@@ -5196,7 +5197,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const msg = { id: sid, c: cid, k: 'chat', mid: r.id, ts: r.ts, ed: Math.max(now, (r.ed || 0) + 1), n: shown(), ui: myUi, m: text, mf: fmt, mf2: fmt2, v: r.v };
     const nr = chatRec(msg);
     if (!nr) return false;
-    r.m = nr.m; r.mf = nr.mf; r.ed = nr.ed;
+    r.m = nr.m; r.mf = nr.mf; r.ed = nr.ed; delete r.e;
     saveLog();
     publish('m', msg, false, w => { r.w = w; saveLog(); });
     clearTimeout(histPubTimer);
