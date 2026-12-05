@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.60
+// @version      1.61
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.60';
+  const SCRIPT_VERSION = '1.61';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -6185,6 +6185,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const r = readObj(RND_KEY);
         p.rnd = r.sig === p.sig && Date.now() - (r.at || 0) < 6 * 3600000 && Array.isArray(r.items) ? r : { sig: p.sig, at: Date.now(), items: [], pages: {} };
         if (!p.rnd.pages || typeof p.rnd.pages !== 'object') p.rnd.pages = {};
+        shuffle(p.rnd.items);
       }
       return p;
     }
@@ -6218,6 +6219,17 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       for (let i = 0; lists.some(l => i < l.length); i++) lists.forEach(l => { if (i < l.length && uniq(l[i])) out.push(l[i]); });
       return out;
     }
+    function shuffle(a, from) {
+      for (let i = a.length - 1; i > (from || 0); i--) { const j = (from || 0) + Math.floor(Math.random() * (i - (from || 0) + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      return a;
+    }
+    function rndMix(p, add) {
+      const items = p.rnd.items, fresh = freshFor(vidId(VPATH));
+      let keep = 0;
+      if (p.built) { const i = items.findIndex(fresh); keep = i < 0 ? items.length : i + 1; }
+      items.push(...add);
+      shuffle(items, keep);
+    }
     const tag = (s, page) => x => Object.assign({}, x, { cs: s.cat.s, cn: s.cat.n, pg: page });
     async function stepStream(p, s) {
       const o = p.cfg.o, t = p.cfg.t;
@@ -6231,9 +6243,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         const got = rec.it.slice(0, n).map(tag(s, page));
         got.forEach(x => s.items.push(x));
         if (o === 'rnd') {
-          const have = new Set(p.rnd.items.map(x => x.id)), add = got.filter(x => !have.has(x.id));
-          for (let i = add.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [add[i], add[j]] = [add[j], add[i]]; }
-          p.rnd.items.push(...add);
+          const have = new Set(p.rnd.items.map(x => x.id));
+          rndMix(p, got.filter(x => !have.has(x.id)));
           p.rnd.at = Date.now();
           writeObj(RND_KEY, p.rnd);
         }
@@ -6263,9 +6274,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         s.lp = rec.lp;
         setMeta(s.cat.s, { lps: Object.assign({}, catMeta(s.cat.s).lps, { ['mr|' + t]: rec.lp }) });
         const have = new Set(p.rnd.items.map(x => x.id));
-        const add = rec.it.filter(x => !have.has(x.id)).map(tag(s, page));
-        for (let i = add.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [add[i], add[j]] = [add[j], add[i]]; }
-        p.rnd.items.push(...add);
+        rndMix(p, rec.it.filter(x => !have.has(x.id)).map(tag(s, page)));
         if (p.rnd.items.length > 200) p.rnd.items = p.rnd.items.filter(freshFor(vidId(VPATH))).slice(0, 200);
         p.rnd.at = Date.now();
         if (done.length >= rec.lp) s.done = true;
@@ -6298,7 +6307,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (p.cfg.t === 'm') {
           need = open[0];
         } else if (o === 'rnd') {
-          if (list.length < min) need = open[Math.floor(Math.random() * open.length)];
+          need = open.find(s => !(p.rnd.pages[s.cat.s] || []).length) || (list.length < min ? open[Math.floor(Math.random() * open.length)] : null);
         } else if (KEYF[o]) {
           if (list.length < min) need = open.slice().sort((a, b) => a.items.length - b.items.length)[0];
           else {
@@ -6512,7 +6521,17 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const nlist = h('div', { class: 'vx-clist vx-nlist', role: 'list', 'aria-label': 'Következő videók' });
       const nfoot = h('div', { class: 'vx-cfoot' });
       const nPane = h('div', { class: 'vx-cpane' }, nlist, nfoot);
+      const rowMem = new Map();
+      let drawSig = '', drawT = null;
       const rowOf = (x, i) => {
+        const rk = x.id + '|' + (room ? 1 : 0) + (canSwitch() ? 1 : 0) + '|' + (x.cn || '') + '|' + (x.d || 0);
+        const m = rowMem.get(x.id);
+        if (m && m.k === rk) { if (m.n.textContent !== String(i + 1)) m.n.textContent = String(i + 1); return m.r; }
+        const r = makeRow(x, i);
+        rowMem.set(x.id, { k: rk, r, n: r.querySelector('.vx-lnum') });
+        return r;
+      };
+      const makeRow = (x, i) => {
         const img = fixThumb(h('img', { class: 'vx-lth', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', 'data-vid': x.id, src: tmbUrl(x.id), style: x.a18 || (vinfo[x.id] && vinfo[x.id].a18) ? 'filter:blur(8px)' : '' }));
         img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
         const pos = posOf(x.id), frac = pos >= 3 && x.d > 0 ? Math.min(1, pos / x.d) : 0;
@@ -6534,6 +6553,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
           nfoot.replaceChildren();
           return;
         }
+        if (drawSig !== catSig()) { drawSig = catSig(); limit = 30; rowMem.clear(); nlist.scrollTop = 0; }
         const items = plan && plan.sig === catSig() ? planList() : [];
         const loading = !!planJob || !plan || !plan.built;
         const fromQ = room && qNext();
@@ -6542,9 +6562,15 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (!items.length) {
           nlist.replaceChildren(...head, h('div', { class: 'vx-cnote', text: loading ? 'Videók gyűjtése…' : c.t !== 'a' ? 'Ebben az idősávban nincs több új videó, ilyenkor a kapcsolódó videókból választ.' : 'Nincs több videó.' }));
         } else {
-          const keepTop = nlist.scrollTop;
-          nlist.replaceChildren(...head, ...items.slice(0, limit).map(rowOf), ...(loading ? [h('div', { class: 'vx-cnote', text: 'Videók gyűjtése…' })] : []));
-          nlist.scrollTop = keepTop;
+          const keepTop = nlist.scrollTop, shown = items.slice(0, limit);
+          const want = [...head, ...shown.map(rowOf), ...(loading ? [h('div', { class: 'vx-cnote', text: 'Videók gyűjtése…' })] : [])];
+          const ids = new Set(shown.map(x => x.id));
+          rowMem.forEach((v, k) => { if (!ids.has(k)) rowMem.delete(k); });
+          const cur = [...nlist.children];
+          if (cur.length !== want.length || want.some((n, i) => n !== cur[i] && !(n.classList.contains('vx-cnote') && cur[i].classList.contains('vx-cnote') && n.textContent === cur[i].textContent))) {
+            nlist.replaceChildren(...want);
+            if (nlist.scrollTop !== keepTop) nlist.scrollTop = keepTop;
+          }
         }
         const open = plan && plan.streams.some(s => !s.done);
         const btns = [];
@@ -6573,7 +6599,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const body = h('div', { class: 'vx-cbody' });
       function paintTabs() {
         [...tabs.children].forEach((b, i) => b.setAttribute('aria-selected', String((i === 0 ? 'next' : 'cats') === popTab)));
-        body.replaceChildren(popTab === 'next' ? nPane : catsPane);
+        const pane = popTab === 'next' ? nPane : catsPane;
+        if (body.firstChild !== pane || body.childNodes.length !== 1) body.replaceChildren(pane);
         if (popTab === 'next') drawNext();
         else { q.focus({ preventScroll: true }); if (catAll) drawCats(); }
       }
@@ -6584,7 +6611,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       ['keydown', 'keyup', 'keypress'].forEach(ev => pop.addEventListener(ev, e => { if (ev === 'keydown' && e.key === 'Escape') { closePop(); catBtn.focus(); } e.stopPropagation(); }));
       vc.appendChild(pop);
       document.addEventListener('pointerdown', outside, true);
-      planListeners.add(drawNext);
+      planListeners.add(() => { if (!drawT) drawT = setTimeout(() => { drawT = null; drawNext(); }, 80); });
       paintNote();
       paintTabs();
       if (apCats().c.length && (!plan || plan.sig !== catSig() || !plan.built)) prepNext().then(drawNext);
@@ -6692,6 +6719,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .vx-crow{display:flex;gap:6px}
 .vx-crow .vx-csel{flex:1;min-width:0}
 .vx-clist{flex:1;min-height:60px;overflow:auto;display:flex;flex-direction:column;gap:1px}
+.vx-nlist{transform:translateZ(0);overflow-anchor:none}
+.vx-lrow{flex:none}
 .vx-copt{display:flex;align-items:center;gap:8px;padding:4px 4px;border-radius:4px;cursor:pointer;font-size:13px}
 .vx-copt:hover{background:rgba(255,255,255,.08)}
 .vx-copt input{margin:0;accent-color:#2c90ff;flex:none}
