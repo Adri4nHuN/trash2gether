@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.61
+// @version      1.62
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.61';
+  const SCRIPT_VERSION = '1.62';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -1498,7 +1498,7 @@
     if (updateOffered || !newerVer(sv, SCRIPT_VERSION)) return;
     if (sess.get('tcwt_updoff') === sv) return;
     updateOffered = true; sess.set('tcwt_updoff', sv);
-    setTimeout(() => showToast([icon('arrow-right-circle'), h('span', { text: ' Új Trash2Gether: ' + sv + ' (neked ' + SCRIPT_VERSION + ' van) – ' }),
+    setTimeout(() => showToast([icon('arrow-right-circle'), h('span', { text: ' Új verzió: ' + sv + ' (' + SCRIPT_VERSION + ' van telepítve) – ' }),
       h('a', { href: updLink(sv), target: '_blank', rel: 'noopener', text: 'Frissítés', style: 'color:inherit;font-weight:700;text-decoration:underline' })], 9000, 'upd'), 1500);
   }
   let peerCheckAt = 0;
@@ -3855,7 +3855,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   function paintVer() {
     verEl.classList.toggle('new', !!availVer);
     verEl.replaceChildren(...(availVer ? [icon('arrow-up'), h('span', { text: 'v' + availVer + ' · Frissítés' })] : [h('span', { text: 'v' + SCRIPT_VERSION })]));
-    verEl.title = availVer ? 'Új verzió: v' + availVer + ' (neked v' + SCRIPT_VERSION + ' van). Kattints, majd a Tampermonkey ablakában a Frissítés gombra; utána töltsd újra az oldalt.'
+    verEl.title = availVer ? 'Új verzió: v' + availVer + ' (v' + SCRIPT_VERSION + ' van telepítve). Kattints, majd a Tampermonkey ablakában a Frissítés gombra; utána töltsd újra az oldalt.'
       : 'Trash2Gether v' + SCRIPT_VERSION + ' – kattints a frissítés kereséséhez';
     fab.classList.toggle('upd', !!availVer);
   }
