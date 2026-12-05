@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.58
+// @version      1.59
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.58';
+  const SCRIPT_VERSION = '1.59';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -2647,6 +2647,21 @@ a.qb{text-decoration:none}
 button.fdl{border:0;cursor:pointer}
 .attb:disabled{opacity:.35;cursor:not-allowed}
 .embeds{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-width:100%}
+.lcard{width:270px;max-width:100%;border:1px solid var(--bd);border-left:3px solid var(--nav);border-radius:6px;background:var(--s1);overflow:hidden}
+.lcard.fo,.lcard.us{display:flex;align-items:center}
+.lcard.fo .embinfo,.lcard.us .embinfo{flex:1}
+.lcmedia{display:block;width:100%;padding:0;border:0;background:#000;cursor:pointer;overflow:hidden}
+.lcard.ph .lcmedia{max-height:220px}
+.lcard.ph .lcimg{display:block;width:100%;max-height:220px;object-fit:contain;background:#000}
+.lcimg.a18{filter:blur(10px)}
+.lcgrid{display:grid;aspect-ratio:16/9;gap:1px}
+.lcgrid.n2{grid-template-columns:1fr 1fr}
+.lcgrid.n3,.lcgrid.n4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.lcgrid.n3 .lcimg:first-child{grid-row:span 2}
+.lcgrid .lcimg{display:block;width:100%;height:100%;object-fit:cover;min-height:0}
+.lcico{display:flex;align-items:center;justify-content:center;color:var(--mu);font-size:28px}
+.lcside{flex:none;display:flex;align-items:center;justify-content:center;width:52px;align-self:stretch;margin:0;color:var(--hi);font-size:22px;text-decoration:none;background:var(--s2)}
+.lcside.av{background:none;padding-left:8px;width:auto}
 .emb{width:270px;max-width:100%;border:1px solid var(--bd);border-left:3px solid var(--nav);border-radius:6px;background:var(--s1);overflow:hidden}
 .emb.yt{border-left-color:#e33}
 .embthumb{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:0;background:#000;cursor:pointer;overflow:hidden}
@@ -5697,7 +5712,12 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const host = u.hostname.toLowerCase();
     if (/^(www\.)?trashcity\.net$/.test(host)) {
       const m = /^\/video\/(\d{1,10})(?:\/|$)/.exec(u.pathname);
-      return m ? { k: 'tc', id: m[1], p: videoPath(decodeURIComponent(u.pathname)) || '/video/' + m[1], s: parseStart(u.searchParams.get('t')) } : null;
+      if (m) {
+        let dp = u.pathname;
+        try { dp = decodeURIComponent(u.pathname); } catch (err) {}
+        return { k: 'tc', id: m[1], p: videoPath(dp) || '/video/' + m[1], s: parseStart(u.searchParams.get('t')) };
+      }
+      return siteLinkOf(u);
     }
     let id = null;
     if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
@@ -5708,6 +5728,129 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? { k: 'yt', id, s: parseStart(u.searchParams.get('t') || u.searchParams.get('start')) } : null;
   }
   const embedEls = new Map(), ytInfo = new Map();
+  const USER_SUBS = { '/videos': 'Videók', '/albums': 'Képek', '/favorite/videos': 'Kedvenc videók', '/favorite/photos': 'Kedvenc képek', '/subscribers': 'Feliratkozók', '/subscriptions': 'Feliratkozások', '/friends': 'Barátok', '/wall': 'Üzenőfal' };
+  function siteLinkOf(u) {
+    let m = /^\/photo\/(\d{1,10})(?:\/|$)/.exec(u.pathname);
+    if (m) return { k: 'ph', id: m[1], p: '/photo/' + m[1] + '/' };
+    m = /^\/album\/(?:slideshow\/)?(\d{1,10})(?:\/|$)/.exec(u.pathname);
+    if (m) return { k: 'al', id: m[1], p: '/album/' + m[1] };
+    m = /^\/forum\/(\d{1,6})\/?(?:[^/]*)$/.exec(u.pathname);
+    if (m) return { k: 'fo', id: m[1], p: '/forum/' + m[1] };
+    m = /^\/user\/([^/]{1,60})(\/(?:videos|albums|favorite\/videos|favorite\/photos|subscribers|subscriptions|friends|wall))?\/?$/.exec(u.pathname);
+    if (m) {
+      let n = '';
+      try { n = decodeURIComponent(m[1]).trim(); } catch (e) { return null; }
+      if (!n || RESERVED.test(n) || /[\u0000-\u001f<>"]/.test(n)) return null;
+      const sub = m[2] || '';
+      return { k: 'us', id: n.toLowerCase(), n: clean(n, 60), sub, p: '/user/' + encodeURIComponent(n) + sub };
+    }
+    return null;
+  }
+  const LI_KEY = 'tcwt_li', LI_TTL = 12 * 3600000, LI_MAX = 120;
+  let linkInfo = {};
+  try { linkInfo = JSON.parse(store.get(LI_KEY) || '{}') || {}; } catch (e) {}
+  if (typeof linkInfo !== 'object' || Array.isArray(linkInfo)) linkInfo = {};
+  for (const k of Object.keys(linkInfo)) if (!linkInfo[k] || !(Date.now() - (linkInfo[k].at || 0) < LI_TTL)) delete linkInfo[k];
+  const liPending = new Set();
+  let liSaveT = null;
+  const liKey = e => e.k + ':' + e.id;
+  function liSet(key, rec) {
+    delete linkInfo[key];
+    linkInfo[key] = Object.assign(rec, { at: Date.now() });
+    const ks = Object.keys(linkInfo);
+    if (ks.length > LI_MAX) ks.slice(0, ks.length - LI_MAX).forEach(k => delete linkInfo[k]);
+    clearTimeout(liSaveT);
+    liSaveT = setTimeout(() => store.set(LI_KEY, JSON.stringify(linkInfo)), 600);
+  }
+  const pageUser = d => {
+    for (const a of d.querySelectorAll('a[href^="/user/"]')) {
+      if (a.closest('nav, header, .navbar, .dropdown-menu, .modal, .comments-section, .comment-item')) continue;
+      const n = nameFromHref(a.getAttribute('href'));
+      if (n) return clean(n, 60);
+    }
+    return '';
+  };
+  function parseLinkPage(e, d) {
+    const txt = d.body ? d.body.textContent.replace(/\s+/g, ' ') : '';
+    const num = re => { const m = re.exec(txt); return m ? +m[1].replace(/\D/g, '') : 0; };
+    if (e.k === 'ph') {
+      const img = d.querySelector('.content-left img[src*="/media/photos/"]');
+      return { t: clean(d.title.replace(/\s*Photo\s*-\s*Trash City\s*$/i, '').trim(), TITLE_MAX), u: pageUser(d), a18: img && img.classList.contains('BLURTHIS') ? 1 : 0 };
+    }
+    if (e.k === 'al') {
+      const ids = [];
+      d.querySelectorAll('a[href^="/photo/"] img[src*="/media/photos/tmb/"]').forEach(im => {
+        if (im.closest('.related-video, .comments-section')) return;
+        const m = /\/media\/photos\/tmb\/(\d{1,10})\.jpg/.exec(im.getAttribute('src') || '');
+        if (m && !ids.includes(m[1])) ids.push(m[1]);
+      });
+      const more = !!d.querySelector('ul.pagination a[href*="page="]');
+      return { t: clean(d.title.replace(/\s*Album\s*-\s*Trash City\s*$/i, '').trim(), TITLE_MAX), u: pageUser(d), n: ids.length, more: more ? 1 : 0, cv: ids.slice(0, 4) };
+    }
+    if (e.k === 'fo') {
+      const hd = d.querySelector('.well-filters h2, .well-filters h1');
+      const hs = [...d.querySelectorAll('h1, h2')].map(x => x.textContent.replace(/\s+/g, ' ').trim()).filter(x => x && !/^(Hozzászólások|Bejelentkezés|Select Language)$/i.test(x));
+      return { t: clean((hd && hd.textContent.replace(/\s+/g, ' ').trim()) || hs[1] || hs[0] || 'Fórum', TITLE_MAX), n: num(/(\d[\d\s]{0,9})\s*hozzászólás/i) };
+    }
+    const av = d.querySelector('img[alt$="\'s avatar"][src*="/media/users/"]');
+    const um = av && /\/media\/users\/(\d{1,10})\.jpe?g/i.exec(av.getAttribute('src') || '');
+    const jm = /Csatlakozott:\s*([^:]{1,30}?ezelőtt)/i.exec(txt);
+    return { ui: um ? um[1] : '', subs: num(/(\d[\d\s]{0,9})\s*Feliratkozó/i), pts: num(/Rang:\s*(\d[\d\s]{0,9})\s*pont/i), j: jm ? clean(jm[1], 30) : '' };
+  }
+  function wantLinkInfo(e) {
+    const key = liKey(e);
+    if (linkInfo[key] || liPending.has(key)) return;
+    liPending.add(key);
+    siteFetch(location.origin + e.p, 'same-origin').then(async r => {
+      if (!r || !r.ok) return null;
+      try { const u = new URL(r.url); if (u.origin !== location.origin) return null; } catch (err) { return null; }
+      return parseLinkPage(e, new DOMParser().parseFromString(await r.text(), 'text/html'));
+    }).catch(() => null).then(rec => {
+      liPending.delete(key);
+      if (!rec) return;
+      liSet(key, rec);
+      msgsEl.querySelectorAll('.lcard').forEach(c => { if (c.dataset.lk === key && c._e) c.replaceWith(linkCard(c._e)); });
+    });
+  }
+  const LK_LABEL = { ph: 'Kép', al: 'Album', fo: 'Fórum', us: 'Profil' };
+  function linkCard(e) {
+    const key = liKey(e), i = linkInfo[key];
+    if (!i) wantLinkInfo(e);
+    const href = location.origin + e.p;
+    const bits = [];
+    let media = null, title = '';
+    if (e.k === 'ph') {
+      title = (i && i.t) || 'Trash City kép';
+      const img = h('img', { class: 'lcimg' + (i && i.a18 ? ' a18' : ''), alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', src: location.origin + '/media/photos/tmb/' + e.id + '.jpg' });
+      img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+      media = h('button', { type: 'button', class: 'lcmedia', title: 'Megnyitás nagyban', 'aria-label': 'Kép megnyitása nagyban', onclick: () => showImage(location.origin + '/media/photos/' + e.id + '.jpg', title, href) }, img);
+      if (i && i.u) bits.push(h('b', { class: 'uname', text: i.u }));
+    } else if (e.k === 'al') {
+      title = (i && i.t) || 'Trash City album';
+      const cv = i && Array.isArray(i.cv) ? i.cv.filter(x => /^\d{1,10}$/.test(x)).slice(0, 4) : [];
+      media = h('a', { class: 'lcmedia lcgrid n' + Math.max(1, cv.length), href, target: '_blank', rel: 'noopener', title: 'Album megnyitása új lapon' },
+        cv.length ? cv.map(id => { const im = h('img', { class: 'lcimg', alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'same-origin', src: location.origin + '/media/photos/tmb/' + id + '.jpg' }); im.addEventListener('error', () => { im.style.visibility = 'hidden'; }); return im; }) : h('span', { class: 'lcico' }, icon('image')));
+      if (i && i.n) bits.push(i.n + (i.more ? '+' : '') + ' kép');
+      if (i && i.u) bits.push(h('b', { class: 'uname', text: i.u }));
+    } else if (e.k === 'fo') {
+      title = (i && i.t) || 'Trash City fórum';
+      media = h('a', { class: 'lcside', href, target: '_blank', rel: 'noopener', 'aria-hidden': 'true', tabindex: '-1' }, icon(ICONS['pg-forum' + e.id] ? 'pg-forum' + e.id : 'pg-forum'));
+      if (i && i.n) bits.push(i.n.toLocaleString('hu-HU') + ' hozzászólás');
+    } else {
+      title = e.n + (e.sub && USER_SUBS[e.sub] ? ' – ' + USER_SUBS[e.sub] : '');
+      const ui = i && validUi(i.ui);
+      media = h('a', { class: 'lcside av', href, target: '_blank', rel: 'noopener', 'aria-hidden': 'true', tabindex: '-1' }, avatarEl(e.n, ui, 'lg'));
+      if (i && i.subs) bits.push(i.subs.toLocaleString('hu-HU') + ' feliratkozó');
+      if (i && i.pts) bits.push(i.pts.toLocaleString('hu-HU') + ' pont');
+      if (i && i.j) bits.push('csatlakozott ' + i.j);
+    }
+    const meta = metaLine([LK_LABEL[e.k], ...bits]);
+    const card = h('div', { class: 'lcard ' + e.k, 'data-lk': key },
+      media,
+      h('div', { class: 'embinfo' }, h('a', { class: 'embt', href, target: '_blank', rel: 'noopener noreferrer', title: 'Megnyitás új lapon', text: title }), h('div', { class: 'embm' }, ...meta)));
+    card._e = e;
+    return card;
+  }
   function embedsOf(r) {
     const units = richUnits(String(r.mf || r.m || ''), r.mf ? SHOW_OPT : SHOW_PLAIN);
     const seen = new Set(), list = [];
@@ -5801,6 +5944,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     return wrap;
   }
   function embedCard(e, key) {
+    if (e.k !== 'tc' && e.k !== 'yt') return linkCard(e);
     key += ':' + e.k + e.id;
     const old = embedEls.get(key);
     if (old && old.classList.contains('on')) return old;
@@ -5830,6 +5974,18 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   let lbox = null;
   function closeLightbox() { if (lbox) { lbox.remove(); lbox = null; } }
+  function showImage(url, nm, page) {
+    closeLightbox();
+    lbox = h('div', { class: 'lbox', role: 'dialog', 'aria-label': nm, tabindex: '-1' },
+      h('div', { class: 'lbbar' }, h('span', { class: 'lbname', title: nm, text: nm }),
+        page ? h('a', { class: 'lbbtn', href: page, target: '_blank', rel: 'noopener', title: 'Megnyitás az oldalon', 'aria-label': 'Megnyitás az oldalon' }, icon('box-arrow-up-right')) : null,
+        btn('lbbtn', 'x-lg', '', { title: 'Bezárás', 'aria-label': 'Bezárás', onclick: closeLightbox })),
+      h('img', { class: 'lbimg', alt: nm, src: url, draggable: 'false', referrerpolicy: 'same-origin' }));
+    lbox.addEventListener('click', e => { if (e.target === lbox || e.target.classList.contains('lbimg')) closeLightbox(); });
+    lbox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); } });
+    rootEl.append(lbox);
+    lbox.focus();
+  }
   function openLightbox(fi) {
     const f = fileMem.get(fi.id);
     if (!f) return;
