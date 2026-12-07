@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.65
+// @version      1.66
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.65';
+  const SCRIPT_VERSION = '1.66';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -256,24 +256,42 @@
   }
   let viLeft = 12, viActive = 0;
   const siteCred = () => (/(?:^|;\s*)p18=/.test(document.cookie) ? 'omit' : 'same-origin');
-  let siteLast = 0, siteChain = Promise.resolve();
+  let siteLast = 0;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const MB_KEY = 'tcwt_apmb', CSEEN_KEY = 'tcwt_apseen';
   const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
   const ymNow = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1); };
   const mbState = () => { let m = {}; try { m = JSON.parse(store.get(MB_KEY) || '{}') || {}; } catch (e) {} if (typeof m !== 'object') m = {}; return m.ym === ymNow() ? m : { ym: ymNow(), lo: 0, hi: 0 }; };
   let headLast = 0, headChain = Promise.resolve();
+  const UPT_KEY = 'tcwt_upt';
+  let uptMem = null;
+  const uptGet = id => { if (!uptMem) { try { uptMem = JSON.parse(store.get(UPT_KEY) || '{}') || {}; } catch (e) { uptMem = {}; } if (typeof uptMem !== 'object' || Array.isArray(uptMem)) uptMem = {}; } return uptMem[id]; };
+  let uptSaveT = null;
+  const uptSet = (id, t) => {
+    uptGet(id);
+    uptMem[id] = t;
+    clearTimeout(uptSaveT);
+    uptSaveT = setTimeout(() => {
+      const ks = Object.keys(uptMem);
+      if (ks.length > 600) ks.sort((a, b) => +a - +b).slice(0, ks.length - 600).forEach(k => delete uptMem[k]);
+      store.set(UPT_KEY, JSON.stringify(uptMem));
+    }, 800);
+  };
   function upTime(id) {
+    const known = uptGet(id);
+    if (typeof known === 'number' && isFinite(known)) return Promise.resolve(known);
     const run = async () => {
       while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
-      const wait = headLast + 300 + Math.random() * 500 - Date.now();
+      const wait = headLast + 120 + Math.random() * 180 - Date.now();
       if (wait > 0) await sleep(wait);
       headLast = Date.now();
       try {
         const r = await fetch(tmbDir(id) + '1.jpg', { method: 'HEAD', credentials: 'same-origin' });
         if (!r.ok) return null;
         const t = Date.parse(r.headers.get('last-modified') || '');
-        return isFinite(t) ? t : null;
+        if (!isFinite(t)) return null;
+        uptSet(id, t);
+        return t;
       } catch (e) { return null; }
     };
     const p = headChain.then(run, run);
@@ -306,18 +324,31 @@
     }
     return a;
   }
+  const siteQ = { fg: [], bg: [] };
+  let sitePumping = false, fgLog = [], apFg = false;
   function siteFetch(url, cred, urgent) {
     const go = () => { siteLast = Date.now(); return fetch(url, { credentials: cred || siteCred() }); };
-    if (urgent) return go();
-    const run = async () => {
-      while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
-      const wait = siteLast + 1400 + Math.random() * 1800 - Date.now();
-      if (wait > 0) await sleep(wait);
-      return go();
-    };
-    const p = siteChain.then(run, run);
-    siteChain = p.catch(() => {});
-    return p;
+    if (urgent === true) return go();
+    return new Promise((res, rej) => { siteQ[urgent === 'fg' ? 'fg' : 'bg'].push({ go, res, rej }); sitePump(); });
+  }
+  async function sitePump() {
+    if (sitePumping) return;
+    sitePumping = true;
+    try {
+      let fgGap = 350 + Math.random() * 400, bgGap = 1400 + Math.random() * 1800;
+      while (siteQ.fg.length || siteQ.bg.length) {
+        while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+        const now = Date.now();
+        fgLog = fgLog.filter(t => now - t < 20000);
+        const quick = siteQ.fg.length > 0 && fgLog.length < 8;
+        const wait = siteLast + (quick ? fgGap : bgGap) - now;
+        if (wait > 0) { await sleep(Math.min(wait, 150)); continue; }
+        const job = (siteQ.fg.length ? siteQ.fg : siteQ.bg).shift();
+        if (quick) fgLog.push(now);
+        fgGap = 350 + Math.random() * 400; bgGap = 1400 + Math.random() * 1800;
+        try { job.res(await job.go()); } catch (e) { job.rej(e); }
+      }
+    } finally { sitePumping = false; }
   }
 
   const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => (b % 36).toString(36)).join('');
@@ -4120,7 +4151,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const got = [], seen = new Set();
       while (next && pages < 10) {
         let d = null;
-        try { const r = await siteFetch(next); if (r && r.ok) d = new DOMParser().parseFromString(await r.text(), 'text/html'); } catch (e) {}
+        try { const r = await siteFetch(next, undefined, 'fg'); if (r && r.ok) d = new DOMParser().parseFromString(await r.text(), 'text/html'); } catch (e) {}
         if (!d) { partial = true; failed++; break; }
         pages++;
         const L2 = listOf(d);
@@ -4197,7 +4228,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         more.textContent = 'Következő oldal betöltése…';
         let ok = false;
         try {
-          const r = await siteFetch(next);
+          const r = await siteFetch(next, undefined, 'fg');
           if (r && r.ok) {
             const d = new DOMParser().parseFromString(await r.text(), 'text/html');
             const L2 = listOf(d);
@@ -4220,7 +4251,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (!ok) { more.textContent = 'Nem sikerült betölteni. Görgess újra a próbához.'; return; }
         if (!next) { more.textContent = 'Nincs több videó.'; stopInf(); return; }
         more.textContent = '';
-        setTimeout(() => { if (near()) load(); }, 1200);
+        setTimeout(() => { if (near()) load(); }, 250);
       }
     }
     pass();
@@ -4228,7 +4259,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     let passT = null;
     new MutationObserver(ms => {
       if (!ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.tagName === 'IMG' || (n.querySelector && n.querySelector('img'))) && !(n.closest && n.closest('.vx-cpop, .vx-next'))))) return;
-      clearTimeout(passT); passT = setTimeout(pass, 400);
+      clearTimeout(passT); passT = setTimeout(pass, 120);
     }).observe(document.body, { childList: true, subtree: true });
     addEventListener('storage', e => { if (e.key === CSEEN_KEY) pass(); });
     fixFilterLinks();
@@ -4989,7 +5020,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const id = viWait.shift();
       viLeft--; viActive++;
       const cred = siteCred();
-      const get = c => siteFetch(location.origin + '/video/' + id, c).then(r => (r.ok ? r.text() : null));
+      const get = c => siteFetch(location.origin + '/video/' + id, c, 'fg').then(r => (r.ok ? r.text() : null));
       get(cred)
         .then(async html => {
           if (!html) throw 0;
@@ -5922,7 +5953,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const key = liKey(e);
     if (linkInfo[key] || liPending.has(key)) return;
     liPending.add(key);
-    siteFetch(location.origin + e.p, 'same-origin').then(async r => {
+    siteFetch(location.origin + e.p, 'same-origin', 'fg').then(async r => {
       if (!r || !r.ok) return null;
       try { const u = new URL(r.url); if (u.origin !== location.origin) return null; } catch (err) { return null; }
       return parseLinkPage(e, new DOMParser().parseFromString(await r.text(), 'text/html'));
@@ -6258,7 +6289,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (t !== 'a') q.set('t', t);
       if (page > 1) q.set('page', String(page));
       let r;
-      try { r = await siteFetch(location.origin + '/videos/' + slug + '?' + q); } catch (e) { return null; }
+      try { r = await siteFetch(location.origin + '/videos/' + slug + '?' + q, undefined, apFg ? 'fg' : false); } catch (e) { return null; }
       if (!r || !r.ok) return null;
       try { if (r.redirected && new URL(r.url).pathname !== '/videos/' + slug) return null; } catch (e) {}
       const d = new DOMParser().parseFromString(await r.text(), 'text/html');
@@ -6569,7 +6600,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     }
     function closePop() {
       if (!pop) return;
-      pop.remove(); pop = null;
+      pop.remove(); pop = null; apFg = false;
       planListeners.clear();
       document.removeEventListener('pointerdown', outside, true);
     }
@@ -6713,6 +6744,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (popTab === 'next') drawNext();
         else { q.focus({ preventScroll: true }); if (catAll) drawCats(); }
       }
+      apFg = true;
       pop = h('div', { class: 'vx-cpop', role: 'dialog', 'aria-label': 'Automatikus lejátszás' },
         h('div', { class: 'vx-chead' }, h('span', { text: 'Automatikus lejátszás' }), h('button', { type: 'button', class: 'vx-cx', 'aria-label': 'Bezárás', text: '×', onclick: closePop })),
         h('div', { class: 'vx-crow' }, sel, tsel), tabs, body);
