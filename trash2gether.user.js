@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.63
+// @version      1.64
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.63';
+  const SCRIPT_VERSION = '1.64';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -292,7 +292,8 @@
     return in1;
   }
   async function monthPrefix(items, test) {
-    const inW = test || inMonth;
+    let bad = 0;
+    const inW = async id => { if (bad >= 3) return false; const r = await (test || inMonth)(id); if (r == null) bad++; return r; };
     if (!items.length) return 0;
     if ((await inW(items[0].id)) === false) return 0;
     if (await inW(items[items.length - 1].id)) return items.length;
@@ -4090,7 +4091,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     }
     async function timeList() {
       const from = cutoff(TF), bound = { lo: 0, hi: 0 };
-      const inWin = TF === 'm' ? inMonth : async id => {
+      let failed = 0;
+      const inBase = TF === 'm' ? inMonth : async id => {
         const n = +id;
         if (bound.hi && n >= bound.hi) return true;
         if (n <= bound.lo) return false;
@@ -4099,6 +4101,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (t >= from) { if (!bound.hi || n < bound.hi) bound.hi = n; } else if (n > bound.lo) bound.lo = n;
         return t >= from;
       };
+      const inWin = async id => { if (failed >= 3) return false; const r = await inBase(id); if (r == null) failed++; return r; };
       const content = document.querySelector('.content-left') || document.querySelector('.user-right');
       if (!content) return;
       let L = listOf(document), row = L && L.row;
@@ -4118,7 +4121,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       while (next && pages < 10) {
         let d = null;
         try { const r = await siteFetch(next); if (r && r.ok) d = new DOMParser().parseFromString(await r.text(), 'text/html'); } catch (e) {}
-        if (!d) { partial = true; break; }
+        if (!d) { partial = true; failed++; break; }
         pages++;
         const L2 = listOf(d);
         if (!L2) break;
@@ -4147,6 +4150,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         row.append(...got.map(x => x.c));
       }
       const what = { t: 'Mai feltöltések', w: 'Az elmúlt 7 nap feltöltései', m: 'E havi feltöltések' }[TF];
+      if (!total && failed) { note.textContent = 'Az oldal időszűrője itt hibás, a script pedig most nem tudta összerakni a listát. Frissítsd az oldalt a próbához.'; return; }
       note.textContent = 'Az oldal időszűrője itt hibás, ezt a listát a script rakta össze. ' + what + ': ' + (total ? total + ' videó' + (partial ? ' (csak az első ' + total + ')' : '') : 'egy sincs') + '.'
         + (ORD && ORD !== 'mr' && !sorter[ORD] ? ' Ezzel a rendezéssel nem tudom sorba tenni őket, a legújabbak vannak elöl.' : '');
     }
