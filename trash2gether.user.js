@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.62
+// @version      1.63
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.62';
+  const SCRIPT_VERSION = '1.63';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -291,15 +291,16 @@
     store.set(MB_KEY, JSON.stringify(s2));
     return in1;
   }
-  async function monthPrefix(items) {
+  async function monthPrefix(items, test) {
+    const inW = test || inMonth;
     if (!items.length) return 0;
-    if ((await inMonth(items[0].id)) === false) return 0;
-    if (await inMonth(items[items.length - 1].id)) return items.length;
+    if ((await inW(items[0].id)) === false) return 0;
+    if (await inW(items[items.length - 1].id)) return items.length;
     let a = 0, b = items.length;
     while (a < b) {
       const mid = (a + b) >> 1;
       let r = null;
-      for (let k = mid; k < b && r == null; k++) r = await inMonth(items[k].id);
+      for (let k = mid; k < b && r == null; k++) r = await inW(items[k].id);
       if (r) a = mid + 1; else b = mid;
     }
     return a;
@@ -4059,29 +4060,95 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         }
       }
     }
-    const monthOn = (() => { try { const u = new URL(location.href); return u.searchParams.get('t') === 'm' && /^\/(videos|search)(\/|$)/.test(u.pathname); } catch (e) { return false; } })();
-    let mHid = 0, mKeep = 0, mNote = null;
-    async function fixMonth(cards) {
-      if (!monthOn) return -1;
-      const boxes = cards.map(card => {
-        const ov = card.querySelector('a[href*="/video/"] .thumb-overlay');
-        return ov ? { id: linkId(ov), card } : null;
-      }).filter(x => x && x.id);
-      if (!boxes.length) return 0;
-      const sorted = boxes.slice().sort((a, b) => +b.id - +a.id);
-      const n = await monthPrefix(sorted);
-      const keep = new Set(sorted.slice(0, n).map(x => x.id));
-      boxes.forEach(b => { if (!keep.has(b.id)) { b.card.style.display = 'none'; mHid++; } else mKeep++; });
-      if (!mHid) return keep.size;
-      const mon = new Date().toLocaleDateString('hu-HU', { year: 'numeric', month: 'long' });
-      if (!mNote) {
-        mNote = document.createElement('div');
-        mNote.className = 'vx-mnote';
-        const first = boxes[0].card.parentElement;
-        first.parentElement.insertBefore(mNote, first);
+    const TF = (() => {
+      try {
+        const u = new URL(location.href), t = u.searchParams.get('t') || '';
+        return /^[twm]$/.test(t) && /^\/(videos(\/[^/]+)?|search\/videos\/[^/]+)\/?$/.test(u.pathname) ? t : '';
+      } catch (e) { return ''; }
+    })();
+    const ORD = (() => { try { return new URL(location.href).searchParams.get('o') || ''; } catch (e) { return ''; } })();
+    function fixFilterLinks() {
+      const here = new URL(location.href), t = here.searchParams.get('t'), o = here.searchParams.get('o');
+      if (!t && !o) return;
+      document.querySelectorAll('.dropdown-menu a[href]').forEach(a => {
+        let u;
+        try { u = new URL(a.getAttribute('href'), location.origin); } catch (e) { return; }
+        if (u.origin !== location.origin || u.pathname !== here.pathname) return;
+        const ht = u.searchParams.has('t'), ho = u.searchParams.has('o');
+        if (ht === ho) return;
+        if (ht && o) u.searchParams.set('o', o);
+        else if (ho && t && t !== 'a') u.searchParams.set('t', t);
+        else return;
+        a.setAttribute('href', u.pathname + u.search);
+      });
+    }
+    function cutoff(t) {
+      const d = new Date();
+      if (t === 't') return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      if (t === 'w') return Date.now() - 7 * 864e5;
+      return monthStart();
+    }
+    async function timeList() {
+      const from = cutoff(TF), bound = { lo: 0, hi: 0 };
+      const inWin = TF === 'm' ? inMonth : async id => {
+        const n = +id;
+        if (bound.hi && n >= bound.hi) return true;
+        if (n <= bound.lo) return false;
+        const t = await upTime(id);
+        if (t == null) return null;
+        if (t >= from) { if (!bound.hi || n < bound.hi) bound.hi = n; } else if (n > bound.lo) bound.lo = n;
+        return t >= from;
+      };
+      const content = document.querySelector('.content-left') || document.querySelector('.user-right');
+      if (!content) return;
+      let L = listOf(document), row = L && L.row;
+      const note = document.createElement('div');
+      note.className = 'vx-mnote';
+      note.textContent = 'Videók gyűjtése…';
+      const empty = [...content.querySelectorAll('div, p, span')].find(x => /^\s*Nem található videó\.?\s*$/.test(x.textContent));
+      const anchor = row || empty || null;
+      [...content.querySelectorAll('div, p, span')].filter(x => x.textContent.length < 120 && /^\s*Megjelenítve\s+\d/.test(x.textContent)).forEach(x => { x.style.display = 'none'; });
+      if (anchor) anchor.before(note); else content.appendChild(note);
+      if (row) row.replaceChildren();
+      document.querySelectorAll('ul.pagination').forEach(ul => { (ul.closest('nav') || ul).style.display = 'none'; });
+      const u = new URL(location.href);
+      u.searchParams.delete('t'); u.searchParams.delete('page'); u.searchParams.set('o', 'mr');
+      let next = u.href, pages = 0, total = 0, partial = false;
+      const got = [], seen = new Set();
+      while (next && pages < 10) {
+        let d = null;
+        try { const r = await siteFetch(next); if (r && r.ok) d = new DOMParser().parseFromString(await r.text(), 'text/html'); } catch (e) {}
+        if (!d) { partial = true; break; }
+        pages++;
+        const L2 = listOf(d);
+        if (!L2) break;
+        if (!row) {
+          row = document.importNode(L2.row, false);
+          if (anchor && anchor.isConnected && anchor !== note) anchor.replaceWith(row); else note.after(row);
+        }
+        const items = L2.cards.map(c => { const ov = c.querySelector('a[href*="/video/"] .thumb-overlay'); return { id: ov ? linkId(ov) : '', c }; }).filter(x => x.id && !seen.has(x.id));
+        items.forEach(x => seen.add(x.id));
+        items.sort((a, b) => +b.id - +a.id);
+        const n = await monthPrefix(items, inWin);
+        const keep = items.slice(0, n).map(x => { const c = document.importNode(x.c, true); c.querySelectorAll('script').forEach(z => z.remove()); return { id: x.id, c }; });
+        keep.forEach(x => { got.push(x); row.appendChild(x.c); });
+        total += keep.length;
+        pass();
+        note.textContent = 'Videók gyűjtése… ' + total;
+        if (n < items.length) { next = ''; break; }
+        next = nextUrl(d);
       }
-      mNote.textContent = 'Az oldal „Ebben a hónapban” szűrője a korábbi évek ugyanezen hónapjából is hoz videókat. ' + mHid + ' ilyet elrejtettem, csak a ' + mon + 'i feltöltések látszanak.' + (mKeep ? '' : ' Eddig nincs ilyen videó.');
-      return keep.size;
+      if (next) partial = true;
+      const views = c => { const e = c.querySelector('.content-views'); const m = e && /\d+/.exec(e.textContent); return m ? +m[0] : 0; };
+      const sorter = { mv: x => -views(x.c), lg: x => -parseDur((x.c.querySelector('.time') || {}).textContent || '') };
+      if (sorter[ORD]) {
+        const k = sorter[ORD];
+        got.sort((a, b) => k(a) - k(b) || +b.id - +a.id);
+        row.append(...got.map(x => x.c));
+      }
+      const what = { t: 'Mai feltöltések', w: 'Az elmúlt 7 nap feltöltései', m: 'E havi feltöltések' }[TF];
+      note.textContent = 'Az oldal időszűrője itt hibás, ezt a listát a script rakta össze. ' + what + ': ' + (total ? total + ' videó' + (partial ? ' (csak az első ' + total + ')' : '') : 'egy sincs') + '.'
+        + (ORD && ORD !== 'mr' && !sorter[ORD] ? ' Ezzel a rendezéssel nem tudom sorba tenni őket, a legújabbak vannak elöl.' : '');
     }
     function nextUrl(root) {
       const act = root.querySelector('ul.pagination li.active');
@@ -4143,7 +4210,6 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
             pagesAdded++;
             ok = true;
             pass();
-            if (monthOn && (await fixMonth(added).catch(() => 0)) === 0) next = '';
           }
         } catch (e) {}
         busy = false;
@@ -4161,8 +4227,8 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       clearTimeout(passT); passT = setTimeout(pass, 400);
     }).observe(document.body, { childList: true, subtree: true });
     addEventListener('storage', e => { if (e.key === CSEEN_KEY) pass(); });
-    { const L = listOf(document); if (L) fixMonth(L.cards).catch(() => {}); }
-    infinite();
+    fixFilterLinks();
+    if (TF) timeList().catch(() => {}); else infinite();
   })();
   if (VPATH) {
     let osd = null, osdT = null;
