@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.64
+// @version      1.65
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -28,7 +28,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.64';
+  const SCRIPT_VERSION = '1.65';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -4233,6 +4233,45 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     addEventListener('storage', e => { if (e.key === CSEEN_KEY) pass(); });
     fixFilterLinks();
     if (TF) timeList().catch(() => {}); else infinite();
+  })();
+  if (VPATH) (function previewFix() {
+    const tl = document.querySelector('.timeline-container'), pv = document.querySelector('.preview-img');
+    const ov = document.querySelector('.thumbnail-overlay'), vc = document.querySelector('.video-container');
+    if (!tl || !pv || !ov || !vc) return;
+    const on = () => window.spriteMode === false && typeof window.ThPath === 'string' && /^\/media\/videos\/tmb\d{0,3}\/\d{1,10}\/$/.test(window.ThPath) && (window.ThCount === 20 || window.ThCount === 40);
+    let lx = 0;
+    const fit = () => {
+      const v = getVideo();
+      if (!v) return null;
+      const r = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9;
+      let w = v.offsetWidth, hh = v.offsetHeight;
+      if (!w || !hh) return null;
+      if (w / hh > r) w = hh * r; else hh = w / r;
+      return { w, h: hh, r };
+    };
+    function upd(e) {
+      if (!on()) return;
+      const t = e && e.touches && e.touches[0];
+      const x = t ? t.clientX : e && isFinite(e.clientX) ? e.clientX : lx;
+      lx = x;
+      const rc = tl.getBoundingClientRect();
+      if (!rc.width) return;
+      const pc = Math.min(Math.max(0, x - rc.left), rc.width) / rc.width, n = window.ThCount;
+      const url = location.origin + window.ThPath + (pc < 1 ? Math.floor(pc * n) + 1 : n) + '.jpg';
+      const f = fit();
+      const bg = 'url("' + url + '")';
+      if (pv.style.backgroundImage !== bg) pv.style.backgroundImage = bg;
+      pv.style.backgroundSize = 'cover'; pv.style.backgroundPosition = 'center';
+      if (f && !pv.style.width) pv.style.width = Math.round((pv.offsetHeight || 80) * f.r) + 'px';
+      if (vc.classList.contains('scrubbing') && f) {
+        Object.assign(ov.style, { backgroundImage: bg, top: '0px', left: '0px', right: '0px', bottom: '0px', margin: 'auto', width: f.w + 'px', height: f.h + 'px', backgroundSize: 'cover', backgroundPosition: 'center' });
+      }
+    }
+    tl.addEventListener('mousemove', upd);
+    tl.addEventListener('mousedown', upd);
+    tl.addEventListener('touchstart', upd, { passive: true });
+    document.addEventListener('mousemove', e => { if (vc.classList.contains('scrubbing')) upd(e); });
+    document.addEventListener('touchmove', e => { if (vc.classList.contains('scrubbing')) upd(e); }, { passive: true });
   })();
   if (VPATH) {
     let osd = null, osdT = null;
