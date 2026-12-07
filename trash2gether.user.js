@@ -4038,7 +4038,6 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   (function siteFixes() {
     const st = document.createElement('style');
     st.textContent = '.vx-seen{position:absolute;top:4px;left:4px;z-index:2;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.75);color:#fff;font:600 11px/1.5 "Noto Sans",system-ui,sans-serif;pointer-events:none}'
-      + '.vx-mnote{margin:0 0 14px;padding:10px 12px;border-radius:4px;background:rgba(127,127,127,.16);color:inherit;font:14px/1.4 "Noto Sans",system-ui,sans-serif}'
       + '.vx-qadd{position:absolute;top:4px;right:4px;z-index:4;display:none;align-items:center;justify-content:center;gap:4px;height:26px;min-width:26px;padding:0 7px;border:0;border-radius:4px;background:rgba(0,0,0,.78);color:#fff;font:700 12px/1 "Noto Sans",system-ui,sans-serif;cursor:pointer}'
       + '.vx-qadd:hover{background:#5d36bc}.vx-qadd.done{background:#2c90ff}html.vx-room .thumb-overlay:hover .vx-qadd,html.vx-room .vx-qadd.done,html.vx-room .vx-qadd:focus-visible{display:flex}'
       + '@media (hover:none){html.vx-room .vx-qadd{display:flex;opacity:.85}}'
@@ -4094,7 +4093,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (!ov.id && ov.closest('.related-video') && !img.classList.contains('img-private')) ov.id = 'playvthumb_' + id;
         if (!ov.querySelector('.vx-qadd')) ov.appendChild(addBtn(ov, img, id));
         if (id === cur || ov.querySelector('.vx-seen')) return;
-        if (seen[id] || startedAt(id) >= 3) ov.appendChild(Object.assign(document.createElement('span'), { className: 'vx-seen', textContent: 'Láttad', title: 'Ezt a videót már megnyitottad' }));
+        if (seen[id] || startedAt(id) >= 3) ov.appendChild(Object.assign(document.createElement('span'), { className: 'vx-seen', textContent: 'Megnézve', title: 'Ezt a videót már megnézted' }));
       });
       const v = document.querySelector('video[poster*="/media/videos/tmb"]');
       const pm = v && /\/media\/videos\/tmb\d{0,3}\/(\d{1,10})\/default\.jpg$/.exec(v.getAttribute('poster') || '');
@@ -4162,14 +4161,13 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const L = listOf(document);
       let row = L && L.row;
       const reuse = !search && TF === 'm' && ORD === 'mr' && L ? document : null;
-      const note = document.createElement('div');
-      note.className = 'vx-mnote';
-      note.textContent = 'Videók gyűjtése…';
-      const empty = [...content.querySelectorAll('div, p, span')].find(x => /^\s*Nem található videó\.?\s*$/.test(x.textContent));
-      const anchor = row || empty || null;
+      const empty = [...content.querySelectorAll('.well, div, p')].find(x => /^\s*Nem található videó\.?\s*$/.test(x.textContent));
+      const anchor = document.createElement('span');
+      anchor.hidden = true;
+      if (row) row.before(anchor); else if (empty) empty.before(anchor); else content.appendChild(anchor);
+      if (empty) empty.style.display = 'none';
       const info = [...document.querySelectorAll('.well-info')].find(x => /Megjelenítve/.test(x.textContent));
       if (info) info.style.display = 'none';
-      if (anchor) anchor.before(note); else content.appendChild(note);
       const cards0 = reuse ? L.cards : [];
       if (row) { row.replaceChildren(); row.classList.add('vx-own'); }
       document.querySelectorAll('ul.pagination').forEach(ul => { (ul.closest('nav') || ul).style.display = 'none'; });
@@ -4177,20 +4175,15 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (!reuse) { u.searchParams.delete('t'); u.searchParams.set('o', 'mr'); }
       u.searchParams.delete('page');
       const load = url => siteFetch(url, undefined, 'fg').then(r => (r && r.ok ? r.text() : null)).then(t => (t ? new DOMParser().parseFromString(t, 'text/html') : null)).catch(() => null);
-      let pending = reuse ? Promise.resolve(reuse) : load(u.href), pages = 0, total = 0, partial = false, more = true;
+      let pending = reuse ? Promise.resolve(reuse) : load(u.href), pages = 0, total = 0, more = true;
       const got = [], seen = new Set();
       while (more && pages < 10) {
         const d = await pending;
         pending = null;
-        if (!d) { partial = true; failed++; break; }
+        if (!d) { failed++; break; }
         pages++;
         const L2 = d === document ? { row, cards: cards0 } : listOf(d);
         if (!L2) break;
-        if (!row) {
-          row = document.importNode(L2.row, false);
-          row.classList.add('vx-own');
-          if (anchor && anchor.isConnected && anchor !== note) anchor.replaceWith(row); else note.after(row);
-        }
         const items = L2.cards.map(c => { const ov = c.querySelector('a[href*="/video/"] .thumb-overlay'); return { id: ov ? linkId(ov) : '', c }; }).filter(x => x.id && !seen.has(x.id));
         items.forEach(x => seen.add(x.id));
         items.sort((a, b) => +b.id - +a.id);
@@ -4198,30 +4191,38 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         if (nx && pages < 10 && items.length && (await inWin(items[items.length - 1].id))) pending = load(nx);
         const n = await monthPrefix(items, inWin);
         const keep = items.slice(0, n).map(x => { const c = d === document ? x.c : document.importNode(x.c, true); c.querySelectorAll('script').forEach(z => z.remove()); return { id: x.id, c }; });
+        if (keep.length && !row) {
+          row = document.importNode(L2.row, false);
+          row.classList.add('vx-own');
+          anchor.after(row);
+        }
         keep.forEach(x => { got.push(x); row.appendChild(x.c); });
         total += keep.length;
-        pass();
-        note.textContent = 'Videók gyűjtése… ' + total;
+        if (keep.length) pass();
         if (n < items.length || !nx) { more = false; break; }
         if (!pending) pending = load(nx);
       }
-      if (more && pages >= 10) partial = true;
       const views = c => { const e = c.querySelector('.content-views'); const m = e && /\d+/.exec(e.textContent); return m ? +m[0] : 0; };
       const sorter = { mr: null, mv: x => -views(x.c), lg: x => -parseDur((x.c.querySelector('.time') || {}).textContent || '') };
-      if (sorter[ORD]) {
+      if (sorter[ORD] && row) {
         const k = sorter[ORD];
         got.sort((a, b) => k(a) - k(b) || +b.id - +a.id);
         row.append(...got.map(x => x.c));
       }
       if (info && total) {
         const hl = t => h('span', { class: 'text-highlighted', text: String(t) });
-        info.replaceChildren(' Megjelenítve ', hl(1), ' - ', hl(total), ' -ig, ', hl(total), ' videóból. ');
+        [...info.childNodes].forEach(x => { if (!(x.nodeType === 1 && x.tagName === 'DIV')) x.remove(); });
+        info.append(' Megjelenítve ', hl(1), ' - ', hl(total), ' -ig, ', hl(total), ' videóból. ');
         info.style.display = '';
       }
-      const what = { t: 'Mai feltöltések', w: 'Az elmúlt 7 nap feltöltései', m: 'E havi feltöltések' }[TF];
-      if (!total && failed) { note.textContent = 'Az oldal időszűrője itt hibás, a script pedig most nem tudta összerakni a listát. Frissítsd az oldalt a próbához.'; return; }
-      note.textContent = 'Az oldal időszűrője itt hibás, ezt a listát a script rakta össze. ' + what + ': ' + (total ? total + ' videó' + (partial ? ' (csak az első ' + total + ')' : '') : 'egy sincs') + '.'
-        + (total > 1 && ORD && !(ORD in sorter) ? ' Ennél a rendezésnél a legújabbak vannak elöl.' : '');
+      if (!total) {
+        const msg = failed ? 'Nem sikerült betölteni a videókat, frissítsd az oldalt.' : 'Nem található videó.';
+        let box = empty;
+        if (!box) { box = h('div', { class: 'well well-sm' }, ' ', h('span', { class: 'text-danger' }), ' '); anchor.after(box); }
+        const sp = box.querySelector('.text-danger') || box;
+        sp.textContent = msg;
+        box.style.display = '';
+      }
     }
     function nextUrl(root) {
       const act = root.querySelector('ul.pagination li.active');
