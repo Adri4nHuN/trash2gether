@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.66
+// @version      1.67
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -10,14 +10,33 @@
 // @require      https://cdn.jsdelivr.net/npm/mqtt@5.16.1/dist/mqtt.min.js#sha256=75873d04a6400bbbac093b3602caf06f44ed92ee032925e1f4f21c03eba05a4e
 // @noframes
 // @grant        none
-// @run-at       document-idle
+// @run-at       document-start
 // @homepageURL  https://github.com/Adri4nHuN/trash2gether
 // @updateURL    https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.meta.js
 // @downloadURL  https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js
 // ==/UserScript==
 
 (function () {
+  try {
+    const u = new URL(location.href), t = u.searchParams.get('t') || '';
+    if (window.self !== window.top || !/^[twm]$/.test(t) || !/^\/(videos(\/[^/]+)?|search\/videos\/[^/]+)\/?$/.test(u.pathname)) return;
+    const go = () => {
+      const de = document.documentElement;
+      if (de.classList.contains('vx-tfhide')) return;
+      de.classList.add('vx-tfhide');
+      const st = document.createElement('style');
+      st.textContent = 'html.vx-tfhide .content-left .row.content-row:not(.vx-own),html.vx-tfhide .content-left .video-row:not(.vx-own),html.vx-tfhide .well-info,html.vx-tfhide .content-left ul.pagination,html.vx-tfhide .content-left .well{display:none!important}';
+      (document.head || de).appendChild(st);
+      setTimeout(() => de.classList.remove('vx-tfhide'), 25000);
+    };
+    if (document.documentElement) go();
+    else { const mo = new MutationObserver(() => { if (document.documentElement) { mo.disconnect(); go(); } }); mo.observe(document, { childList: true }); }
+  } catch (e) {}
+})();
+
+(function main() {
   'use strict';
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => setTimeout(main, 0), { once: true }); return; }
   const de = document.documentElement;
   if (window.self !== window.top || /^\/embed\//.test(location.pathname)) return;
   if (de.hasAttribute('data-trash2gether')) return;
@@ -28,7 +47,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.66';
+  const SCRIPT_VERSION = '1.67';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -4121,6 +4140,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       return monthStart();
     }
     async function timeList() {
+      const de = document.documentElement;
+      try { await buildTimeList(); } finally { de.classList.remove('vx-tfhide'); }
+    }
+    async function buildTimeList() {
       const from = cutoff(TF), bound = { lo: 0, hi: 0 };
       let failed = 0;
       const inBase = TF === 'm' ? inMonth : async id => {
@@ -4135,55 +4158,70 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const inWin = async id => { if (failed >= 3) return false; const r = await inBase(id); if (r == null) failed++; return r; };
       const content = document.querySelector('.content-left') || document.querySelector('.user-right');
       if (!content) return;
-      let L = listOf(document), row = L && L.row;
+      const search = /^\/search\//.test(location.pathname);
+      const L = listOf(document);
+      let row = L && L.row;
+      const reuse = !search && TF === 'm' && ORD === 'mr' && L ? document : null;
       const note = document.createElement('div');
       note.className = 'vx-mnote';
       note.textContent = 'Videók gyűjtése…';
       const empty = [...content.querySelectorAll('div, p, span')].find(x => /^\s*Nem található videó\.?\s*$/.test(x.textContent));
       const anchor = row || empty || null;
-      [...content.querySelectorAll('div, p, span')].filter(x => x.textContent.length < 120 && /^\s*Megjelenítve\s+\d/.test(x.textContent)).forEach(x => { x.style.display = 'none'; });
+      const info = [...document.querySelectorAll('.well-info')].find(x => /Megjelenítve/.test(x.textContent));
+      if (info) info.style.display = 'none';
       if (anchor) anchor.before(note); else content.appendChild(note);
-      if (row) row.replaceChildren();
+      const cards0 = reuse ? L.cards : [];
+      if (row) { row.replaceChildren(); row.classList.add('vx-own'); }
       document.querySelectorAll('ul.pagination').forEach(ul => { (ul.closest('nav') || ul).style.display = 'none'; });
       const u = new URL(location.href);
-      u.searchParams.delete('t'); u.searchParams.delete('page'); u.searchParams.set('o', 'mr');
-      let next = u.href, pages = 0, total = 0, partial = false;
+      if (!reuse) { u.searchParams.delete('t'); u.searchParams.set('o', 'mr'); }
+      u.searchParams.delete('page');
+      const load = url => siteFetch(url, undefined, 'fg').then(r => (r && r.ok ? r.text() : null)).then(t => (t ? new DOMParser().parseFromString(t, 'text/html') : null)).catch(() => null);
+      let pending = reuse ? Promise.resolve(reuse) : load(u.href), pages = 0, total = 0, partial = false, more = true;
       const got = [], seen = new Set();
-      while (next && pages < 10) {
-        let d = null;
-        try { const r = await siteFetch(next, undefined, 'fg'); if (r && r.ok) d = new DOMParser().parseFromString(await r.text(), 'text/html'); } catch (e) {}
+      while (more && pages < 10) {
+        const d = await pending;
+        pending = null;
         if (!d) { partial = true; failed++; break; }
         pages++;
-        const L2 = listOf(d);
+        const L2 = d === document ? { row, cards: cards0 } : listOf(d);
         if (!L2) break;
         if (!row) {
           row = document.importNode(L2.row, false);
+          row.classList.add('vx-own');
           if (anchor && anchor.isConnected && anchor !== note) anchor.replaceWith(row); else note.after(row);
         }
         const items = L2.cards.map(c => { const ov = c.querySelector('a[href*="/video/"] .thumb-overlay'); return { id: ov ? linkId(ov) : '', c }; }).filter(x => x.id && !seen.has(x.id));
         items.forEach(x => seen.add(x.id));
         items.sort((a, b) => +b.id - +a.id);
+        const nx = nextUrl(d);
+        if (nx && pages < 10 && items.length && (await inWin(items[items.length - 1].id))) pending = load(nx);
         const n = await monthPrefix(items, inWin);
-        const keep = items.slice(0, n).map(x => { const c = document.importNode(x.c, true); c.querySelectorAll('script').forEach(z => z.remove()); return { id: x.id, c }; });
+        const keep = items.slice(0, n).map(x => { const c = d === document ? x.c : document.importNode(x.c, true); c.querySelectorAll('script').forEach(z => z.remove()); return { id: x.id, c }; });
         keep.forEach(x => { got.push(x); row.appendChild(x.c); });
         total += keep.length;
         pass();
         note.textContent = 'Videók gyűjtése… ' + total;
-        if (n < items.length) { next = ''; break; }
-        next = nextUrl(d);
+        if (n < items.length || !nx) { more = false; break; }
+        if (!pending) pending = load(nx);
       }
-      if (next) partial = true;
+      if (more && pages >= 10) partial = true;
       const views = c => { const e = c.querySelector('.content-views'); const m = e && /\d+/.exec(e.textContent); return m ? +m[0] : 0; };
-      const sorter = { mv: x => -views(x.c), lg: x => -parseDur((x.c.querySelector('.time') || {}).textContent || '') };
+      const sorter = { mr: null, mv: x => -views(x.c), lg: x => -parseDur((x.c.querySelector('.time') || {}).textContent || '') };
       if (sorter[ORD]) {
         const k = sorter[ORD];
         got.sort((a, b) => k(a) - k(b) || +b.id - +a.id);
         row.append(...got.map(x => x.c));
       }
+      if (info && total) {
+        const hl = t => h('span', { class: 'text-highlighted', text: String(t) });
+        info.replaceChildren(' Megjelenítve ', hl(1), ' - ', hl(total), ' -ig, ', hl(total), ' videóból. ');
+        info.style.display = '';
+      }
       const what = { t: 'Mai feltöltések', w: 'Az elmúlt 7 nap feltöltései', m: 'E havi feltöltések' }[TF];
       if (!total && failed) { note.textContent = 'Az oldal időszűrője itt hibás, a script pedig most nem tudta összerakni a listát. Frissítsd az oldalt a próbához.'; return; }
       note.textContent = 'Az oldal időszűrője itt hibás, ezt a listát a script rakta össze. ' + what + ': ' + (total ? total + ' videó' + (partial ? ' (csak az első ' + total + ')' : '') : 'egy sincs') + '.'
-        + (ORD && ORD !== 'mr' && !sorter[ORD] ? ' Ezzel a rendezéssel nem tudom sorba tenni őket, a legújabbak vannak elöl.' : '');
+        + (total > 1 && ORD && !(ORD in sorter) ? ' Ennél a rendezésnél a legújabbak vannak elöl.' : '');
     }
     function nextUrl(root) {
       const act = root.querySelector('ul.pagination li.active');

@@ -54,7 +54,7 @@ def manifest(firefox):
             'matches': meta['match'],
             'exclude_matches': meta.get('exclude', []),
             'js': ['mqtt.min.js', 't2g.js'],
-            'run_at': 'document_idle',
+            'run_at': 'document_start',
             # Ugyanaz a környezet, mint a userscript @grant none beállításával: az oldal saját világa.
             'world': 'MAIN',
             'all_frames': False,
