@@ -4310,6 +4310,30 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     if (!tl || !pv || !ov || !vc) return;
     const W = window;
     const pathOk = () => typeof W.ThPath === 'string' && /^\/media\/videos\/tmb\d{0,3}\/\d{1,10}\/$/.test(W.ThPath);
+    const flatMem = new Map(), cvs = new Map();
+    const flat = (img, x, y, w, hh) => {
+      const key = img.src + '|' + x + '|' + y;
+      if (flatMem.has(key)) return flatMem.get(key);
+      let r = false;
+      try {
+        const sc = 0.1;
+        let cv = cvs.get(img.src);
+        if (!cv) {
+          cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(img.naturalWidth * sc)); cv.height = Math.max(1, Math.round(img.naturalHeight * sc));
+          cv.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, cv.width, cv.height);
+          cvs.set(img.src, cv);
+        }
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        const d = g.getImageData(Math.floor(x * sc) + 1, Math.floor(y * sc) + 1, Math.max(1, Math.floor(w * sc) - 2), Math.max(1, Math.floor(hh * sc) - 2)).data;
+        let a = 0, q = 0, k = 0;
+        for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; a += v; q += v * v; k++; }
+        const m = a / k;
+        r = k > 4 && Math.sqrt(Math.max(0, q / k - m * m)) < 2;
+      } catch (e) { r = false; }
+      flatMem.set(key, r);
+      return r;
+    };
     const spriteOk = pc => {
       if (W.spriteMode !== true) return false;
       const v = getVideo(), dur = v && v.duration;
@@ -4317,9 +4341,15 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       const n = Math.floor(pc * dur / 3) + 1, sp = W.preloadedSprites;
       if (!Array.isArray(sp)) return false;
       const md = W.metadata;
-      if (md && typeof md === 'object') { const f = md['o' + n + '.jpg']; return !!(f && sp[f.sprite - 1] && sp[f.sprite - 1].complete); }
-      const per = (W.spriteColCount || 10) * (W.spriteRowCount || 14), i = Math.floor((n - 1) / per);
-      return i < (W.spriteCount || 1) && !!(sp[i] && sp[i].complete && sp[i].naturalWidth);
+      if (md && typeof md === 'object') {
+        const f = md['o' + n + '.jpg'], im = f && sp[f.sprite - 1];
+        return !!(im && im.complete && im.naturalWidth) && !flat(im, f.x, f.y, f.width || 320, f.height || 180);
+      }
+      const cols = W.spriteColCount || 10, rows = W.spriteRowCount || 14, per = cols * rows, i = Math.floor((n - 1) / per);
+      const im = sp[i];
+      if (!(i < (W.spriteCount || 1) && im && im.complete && im.naturalWidth)) return false;
+      const cw = im.naturalWidth / cols, ch = im.naturalHeight / rows, j = (n - 1) % per;
+      return !flat(im, (j % cols) * cw, Math.floor(j / cols) * ch, cw, ch);
     };
     const count = () => (W.spriteMode === false && (W.ThCount === 20 || W.ThCount === 40) ? W.ThCount : 20);
     const ready = new Set(), bad = new Set();
@@ -4333,7 +4363,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       im.src = url;
     };
     const warmUp = () => {
-      if (warm || !pathOk() || W.spriteMode !== false) return;
+      if (warm || !pathOk()) return;
       warm = true;
       const n = count();
       let i = 1;
@@ -4366,7 +4396,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     }
     function upd(e) {
       if (!pathOk()) return;
-      warmUp();
+      if (W.spriteMode === false) warmUp();
       const t = e && e.touches && e.touches[0];
       const x = t ? t.clientX : e && isFinite(e.clientX) ? e.clientX : lx;
       lx = x;
@@ -4374,6 +4404,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (!rc.width) return;
       const pc = Math.min(Math.max(0, x - rc.left), rc.width) / rc.width;
       if (W.spriteMode === true && spriteOk(pc)) { wantPv = wantOv = ''; return; }
+      warmUp();
       const n = count(), url = thumbFor(pc, n), f = fit();
       const scr = vc.classList.contains('scrubbing') && f;
       wantPv = url; if (scr) wantOv = url;
