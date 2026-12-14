@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.71
+// @version      1.72
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -47,7 +47,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.71';
+  const SCRIPT_VERSION = '1.72';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -4037,6 +4037,25 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   pageStyle.textContent = 'html.vx-lock .timeline-container,html.vx-lock .play-pause-btn,html.vx-lock .ytp-play-button,html.vx-lock .speed-btn{cursor:not-allowed!important;opacity:.4}';
   document.head.appendChild(pageStyle);
   function updateLockUi() { document.documentElement.classList.toggle('vx-lock', lockActive()); document.documentElement.classList.toggle('vx-room', !!room); }
+  (function headAvatar() {
+    const KEY = 'tcwt_myav';
+    const im = document.querySelector('.navbar img.small-avatar, a.dropdown-toggle img.small-avatar');
+    if (!im) return;
+    const src = im.getAttribute('src') || '';
+    const blank = /\/media\/users\/nopic-\.jpg$/.test(src) && /^\s*profilképe$/.test(im.getAttribute('alt') || '');
+    if (!blank) {
+      const m = /^\/media\/users\/(\d{1,10})\.jpg$/.exec(src), nm = (/^(.+) profilképe$/.exec(im.getAttribute('alt') || '') || [])[1];
+      if (m && nm) { const v = JSON.stringify({ u: m[1], n: nm }); if (store.get(KEY) !== v) store.set(KEY, v); }
+      return;
+    }
+    if (!document.querySelector('a[href="/logout"], a[href$="trashcity.net/logout"]')) return;
+    let me = null;
+    try { me = JSON.parse(store.get(KEY) || 'null'); } catch (e) {}
+    if (!me || !/^\d{1,10}$/.test(String(me.u)) || typeof me.n !== 'string') return;
+    im.setAttribute('src', '/media/users/' + me.u + '.jpg');
+    im.setAttribute('alt', me.n + ' profilképe');
+    im.setAttribute('title', me.n + ' profilképe');
+  })();
   (function siteFixes() {
     const st = document.createElement('style');
     st.textContent = '.vx-seen{position:absolute;top:4px;left:4px;z-index:2;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,.75);color:#fff;font:600 11px/1.5 "Noto Sans",system-ui,sans-serif;pointer-events:none}'
