@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.68
+// @version      1.69
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -47,7 +47,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.68';
+  const SCRIPT_VERSION = '1.69';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -4308,8 +4308,38 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     const tl = document.querySelector('.timeline-container'), pv = document.querySelector('.preview-img');
     const ov = document.querySelector('.thumbnail-overlay'), vc = document.querySelector('.video-container');
     if (!tl || !pv || !ov || !vc) return;
-    const on = () => window.spriteMode === false && typeof window.ThPath === 'string' && /^\/media\/videos\/tmb\d{0,3}\/\d{1,10}\/$/.test(window.ThPath) && (window.ThCount === 20 || window.ThCount === 40);
-    let lx = 0;
+    const W = window;
+    const pathOk = () => typeof W.ThPath === 'string' && /^\/media\/videos\/tmb\d{0,3}\/\d{1,10}\/$/.test(W.ThPath);
+    const spriteOk = pc => {
+      if (W.spriteMode !== true) return false;
+      const v = getVideo(), dur = v && v.duration;
+      if (!isFinite(dur) || !dur) return false;
+      const n = Math.floor(pc * dur / 3) + 1, sp = W.preloadedSprites;
+      if (!Array.isArray(sp)) return false;
+      const md = W.metadata;
+      if (md && typeof md === 'object') { const f = md['o' + n + '.jpg']; return !!(f && sp[f.sprite - 1] && sp[f.sprite - 1].complete); }
+      const per = (W.spriteColCount || 10) * (W.spriteRowCount || 14), i = Math.floor((n - 1) / per);
+      return i < (W.spriteCount || 1) && !!(sp[i] && sp[i].complete && sp[i].naturalWidth);
+    };
+    const count = () => (W.spriteMode === false && (W.ThCount === 20 || W.ThCount === 40) ? W.ThCount : 20);
+    const ready = new Set(), bad = new Set();
+    let lx = 0, wantPv = '', wantOv = '', warm = false;
+    const load = (url, cb) => {
+      if (ready.has(url)) return cb(true);
+      if (bad.has(url)) return cb(false);
+      const im = new Image();
+      im.onload = () => { ready.add(url); cb(true); };
+      im.onerror = () => { bad.add(url); cb(false); };
+      im.src = url;
+    };
+    const warmUp = () => {
+      if (warm || !pathOk() || W.spriteMode !== false) return;
+      warm = true;
+      const n = count();
+      let i = 1;
+      const next = () => { if (i > n) return; load(location.origin + W.ThPath + (i++) + '.jpg', () => setTimeout(next, 30)); };
+      next();
+    };
     const fit = () => {
       const v = getVideo();
       if (!v) return null;
@@ -4319,23 +4349,39 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       if (w / hh > r) w = hh * r; else hh = w / r;
       return { w, h: hh, r };
     };
+    const thumbFor = (pc, n) => location.origin + W.ThPath + (pc < 1 ? Math.floor(pc * n) + 1 : n) + '.jpg';
+    const near = (url, n) => {
+      const m = /(\d+)\.jpg$/.exec(url), k = m ? +m[1] : 1;
+      for (let d = 1; d < n; d++) for (const j of [k - d, k + d]) { if (j < 1 || j > n) continue; const u = url.replace(/\d+\.jpg$/, j + '.jpg'); if (ready.has(u)) return u; }
+      return '';
+    };
+    function paintPv(url, f) {
+      const bg = 'url("' + url + '")';
+      if (pv.style.backgroundImage !== bg) pv.style.backgroundImage = bg;
+      pv.style.backgroundSize = 'cover'; pv.style.backgroundPosition = 'center';
+      if (f && (!pv.style.width || W.spriteMode === true)) { pv.style.width = Math.round((pv.offsetHeight || 80) * f.r) + 'px'; }
+    }
+    function paintOv(url, f) {
+      Object.assign(ov.style, { backgroundImage: 'url("' + url + '")', top: '0px', left: '0px', right: '0px', bottom: '0px', margin: 'auto', width: f.w + 'px', height: f.h + 'px', backgroundSize: 'cover', backgroundPosition: 'center' });
+    }
     function upd(e) {
-      if (!on()) return;
+      if (!pathOk()) return;
+      warmUp();
       const t = e && e.touches && e.touches[0];
       const x = t ? t.clientX : e && isFinite(e.clientX) ? e.clientX : lx;
       lx = x;
       const rc = tl.getBoundingClientRect();
       if (!rc.width) return;
-      const pc = Math.min(Math.max(0, x - rc.left), rc.width) / rc.width, n = window.ThCount;
-      const url = location.origin + window.ThPath + (pc < 1 ? Math.floor(pc * n) + 1 : n) + '.jpg';
-      const f = fit();
-      const bg = 'url("' + url + '")';
-      if (pv.style.backgroundImage !== bg) pv.style.backgroundImage = bg;
-      pv.style.backgroundSize = 'cover'; pv.style.backgroundPosition = 'center';
-      if (f && !pv.style.width) pv.style.width = Math.round((pv.offsetHeight || 80) * f.r) + 'px';
-      if (vc.classList.contains('scrubbing') && f) {
-        Object.assign(ov.style, { backgroundImage: bg, top: '0px', left: '0px', right: '0px', bottom: '0px', margin: 'auto', width: f.w + 'px', height: f.h + 'px', backgroundSize: 'cover', backgroundPosition: 'center' });
-      }
+      const pc = Math.min(Math.max(0, x - rc.left), rc.width) / rc.width;
+      if (W.spriteMode === true && spriteOk(pc)) { wantPv = wantOv = ''; return; }
+      const n = count(), url = thumbFor(pc, n), f = fit();
+      const scr = vc.classList.contains('scrubbing') && f;
+      wantPv = url; if (scr) wantOv = url;
+      const show = u => { if (u && wantPv === url) paintPv(u, f); if (u && scr && wantOv === url) paintOv(u, f); };
+      if (ready.has(url)) return show(url);
+      const fb = near(url, n);
+      if (fb) show(fb);
+      load(url, okd => { if (okd) show(url); });
     }
     tl.addEventListener('mousemove', upd);
     tl.addEventListener('mousedown', upd);
