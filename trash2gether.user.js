@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Trash2Gether
 // @namespace    t2g
-// @version      1.70
+// @version      1.71
 // @description  Üdvözlendő hír hete
 // @match        https://trashcity.net/*
 // @match        https://www.trashcity.net/*
@@ -47,7 +47,7 @@
     document.addEventListener('ui-probe-7f3', e => e.preventDefault(), true);
   }
 
-  const SCRIPT_VERSION = '1.70';
+  const SCRIPT_VERSION = '1.71';
   const UPDATE_URL = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/main/trash2gether.user.js';
   const RAW_BASE = 'https://raw.githubusercontent.com/Adri4nHuN/trash2gether/';
   const HEAD_API = 'https://api.github.com/repos/Adri4nHuN/trash2gether/commits/main';
@@ -171,7 +171,6 @@
   const store = mk(() => localStorage);
   const sess = mk(() => sessionStorage);
   const VI_KEY = 'tcwt_vi4', VI_MAX = 120, VI_TTL = 12 * 3600000;
-  try { ['tcwt_vi', 'tcwt_vi2', 'tcwt_vi3'].forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
   let vinfo = null;
   try { vinfo = JSON.parse(store.get(VI_KEY) || 'null'); } catch (e) {}
   if (!vinfo || typeof vinfo !== 'object' || Array.isArray(vinfo)) vinfo = {};
@@ -296,11 +295,14 @@
       store.set(UPT_KEY, JSON.stringify(uptMem));
     }, 800);
   };
+  async function whenVisible() {
+    while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+  }
   function upTime(id) {
     const known = uptGet(id);
     if (typeof known === 'number' && isFinite(known)) return Promise.resolve(known);
     const run = async () => {
-      while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+      await whenVisible();
       const wait = headLast + 120 + Math.random() * 180 - Date.now();
       if (wait > 0) await sleep(wait);
       headLast = Date.now();
@@ -356,7 +358,7 @@
     try {
       let fgGap = 350 + Math.random() * 400, bgGap = 1400 + Math.random() * 1800;
       while (siteQ.fg.length || siteQ.bg.length) {
-        while (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+        await whenVisible();
         const now = Date.now();
         fgLog = fgLog.filter(t => now - t < 20000);
         const quick = siteQ.fg.length > 0 && fgLog.length < 8;
@@ -4166,7 +4168,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
       anchor.hidden = true;
       if (row) row.before(anchor); else if (empty) empty.before(anchor); else content.appendChild(anchor);
       if (empty) empty.style.display = 'none';
-      const info = [...document.querySelectorAll('.well-info')].find(x => /Megjelenítve/.test(x.textContent));
+      const info = document.querySelector('.container .well-info, .well-info');
       if (info) info.style.display = 'none';
       const cards0 = reuse ? L.cards : [];
       if (row) { row.replaceChildren(); row.classList.add('vx-own'); }
@@ -4209,10 +4211,10 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
         got.sort((a, b) => k(a) - k(b) || +b.id - +a.id);
         row.append(...got.map(x => x.c));
       }
-      if (info && total) {
+      if (info) {
         const hl = t => h('span', { class: 'text-highlighted', text: String(t) });
         [...info.childNodes].forEach(x => { if (!(x.nodeType === 1 && x.tagName === 'DIV')) x.remove(); });
-        info.append(' Megjelenítve ', hl(1), ' - ', hl(total), ' -ig, ', hl(total), ' videóból. ');
+        if (total) info.append(' Megjelenítve ', hl(1), ' - ', hl(total), ' -ig, ', hl(total), ' videóból. ');
         info.style.display = '';
       }
       if (!total) {
@@ -5515,12 +5517,15 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     sendTimes = sendTimes.filter(t => now - t < 4000);
     if (sendTimes.length >= 5) { shake(); return false; }
     sendTimes.push(now);
-    const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi, m: text, mf: fmt, mf2: fmt2, v: vidId(roomV) || undefined };
+    postChat({ m: text, mf: fmt, mf2: fmt2 });
+    return true;
+  }
+  function postChat(extra) {
+    const msg = Object.assign({ id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi }, extra, { v: vidId(roomV) || undefined });
     const rec = addChat(msg, true);
     publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
     clearTimeout(histPubTimer);
     histPubTimer = setTimeout(publishHistory, 2500);
-    return true;
   }
 
   let sendTimes = [], histPubTimer = null;
@@ -5958,12 +5963,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     memFile(id, blob);
     await dbOp('readwrite', st => st.put({ id, room, blob, sz: bytes.length, ts: Date.now() }));
     dbPrune();
-    const msg = { id: sid, c: cid, k: 'chat', mid: 'm' + rand(10) + Date.now().toString(36), ts: Date.now(), n: shown(), ui: myUi,
-      m: ({ img: '🖼️ Kép: ', video: '🎬 Videó: ', audio: '🎵 Hang: ' }[pf.ty] || '📎 Fájl: ') + pf.nm, fi, v: vidId(roomV) || undefined };
-    const rec = addChat(msg, true);
-    publish('m', msg, false, w => { if (rec) { rec.w = w; saveLog(); } });
-    clearTimeout(histPubTimer);
-    histPubTimer = setTimeout(publishHistory, 2500);
+    postChat({ m: ({ img: '🖼️ Kép: ', video: '🎬 Videó: ', audio: '🎵 Hang: ' }[pf.ty] || '📎 Fájl: ') + pf.nm, fi });
     if (afterHeader) afterHeader();
     if (!od) await queueChunks(id, bytes, null, true);
   }
@@ -6242,31 +6242,24 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
   }
   let lbox = null;
   function closeLightbox() { if (lbox) { lbox.remove(); lbox = null; } }
-  function showImage(url, nm, page) {
+  function lightbox(nm, src, extra, imgProps) {
     closeLightbox();
     lbox = h('div', { class: 'lbox', role: 'dialog', 'aria-label': nm, tabindex: '-1' },
-      h('div', { class: 'lbbar' }, h('span', { class: 'lbname', title: nm, text: nm }),
-        page ? h('a', { class: 'lbbtn', href: page, target: '_blank', rel: 'noopener', title: 'Megnyitás az oldalon', 'aria-label': 'Megnyitás az oldalon' }, icon('box-arrow-up-right')) : null,
+      h('div', { class: 'lbbar' }, h('span', { class: 'lbname', title: nm, text: nm }), extra,
         btn('lbbtn', 'x-lg', '', { title: 'Bezárás', 'aria-label': 'Bezárás', onclick: closeLightbox })),
-      h('img', { class: 'lbimg', alt: nm, src: url, draggable: 'false', referrerpolicy: 'same-origin' }));
+      h('img', Object.assign({ class: 'lbimg', alt: nm, src, draggable: 'false' }, imgProps)));
     lbox.addEventListener('click', e => { if (e.target === lbox || e.target.classList.contains('lbimg')) closeLightbox(); });
     lbox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); } });
     rootEl.append(lbox);
     lbox.focus();
   }
+  function showImage(url, nm, page) {
+    lightbox(nm, url, page ? h('a', { class: 'lbbtn', href: page, target: '_blank', rel: 'noopener', title: 'Megnyitás az oldalon', 'aria-label': 'Megnyitás az oldalon' }, icon('box-arrow-up-right')) : null, { referrerpolicy: 'same-origin' });
+  }
   function openLightbox(fi) {
     const f = fileMem.get(fi.id);
     if (!f) return;
-    closeLightbox();
-    lbox = h('div', { class: 'lbox', role: 'dialog', 'aria-label': fi.nm, tabindex: '-1' },
-      h('div', { class: 'lbbar' }, h('span', { class: 'lbname', title: fi.nm, text: fi.nm }),
-        h('a', { class: 'lbbtn', href: f.url, download: fi.nm, title: 'Letöltés', 'aria-label': 'Letöltés' }, icon('download')),
-        btn('lbbtn', 'x-lg', '', { title: 'Bezárás', 'aria-label': 'Bezárás', onclick: closeLightbox })),
-      h('img', { class: 'lbimg', alt: fi.nm, src: f.url, draggable: 'false' }));
-    lbox.addEventListener('click', e => { if (e.target === lbox || e.target.classList.contains('lbimg')) closeLightbox(); });
-    lbox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); } });
-    rootEl.append(lbox);
-    lbox.focus();
+    lightbox(fi.nm, f.url, h('a', { class: 'lbbtn', href: f.url, download: fi.nm, title: 'Letöltés', 'aria-label': 'Letöltés' }, icon('download')));
   }
   function insertSmiley(f) {
     if (!SMILEY_SET.has(f)) return;
@@ -6894,7 +6887,7 @@ a.sys.svid:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
     let catWait = false;
     function countdown() {
       const vc = document.querySelector('.video-container');
-      let n = nextVideo();
+      const n = nextVideo();
       if (!n && !catWait && vc && !card && wantsNext() && canSwitch() && apCats().c.length && !(room && qNext())) {
         catWait = true;
         prepNext().catch(() => null).then(() => { catWait = false; const v = getVideo(); if (v && v.ended && nextVideo()) countdown(); });
